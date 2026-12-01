@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.0 — 2026-12-01
+- Endless scroll replaces the Previous/More buttons on every story list. Each page is a block with a
+  "Page N" label to the left of the numbers that stays at the top of the screen until the next page
+  reaches it. Opening a story and pressing Back returns to the same place with the same pages loaded.
+  Sorting, min points, mutes and live updates apply to everything loaded; an old `?page=3` address
+  now opens at the top.
+- History chart: a Comments panel (comment count over time) and, for stories with more than about
+  12 hours of history, a fixed 12-hour window you can drag sideways (or swipe, or use the Earlier / Later /
+  Latest buttons) to look back. A bar under the chart shows where the window sits. No zoom.
+  Deploy target: local pm2 app `hn-reader` on port 9001 (needs `bun run build` and `pm2 restart hn-reader`).
+
 ## 0.6.0 — 2026-12-01
 - Min points: a number box in the "Sort:" row hides stories below that many points on every list except
   Jobs. It is remembered in the browser; the page count and position numbers follow the filtered list
