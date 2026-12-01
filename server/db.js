@@ -1,0 +1,127 @@
+// DuckDB storage, one process owns the files.
+//   hn.duckdb       current state: items, users, feeds, meta
+//   history.duckdb  append-only history (attached as `hist`): field-level changes + ranking snapshots
+// History lives in its own file so it can grow, be pruned or archived without touching the live data.
+// DuckDB allows one writing process per file, so everything goes through this server; for ad-hoc
+// analysis use the API or stop the server and open the files with the duckdb CLI.
+import { DuckDBInstance } from '@duckdb/node-api'
+import { mkdirSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+
+export const DATA_DIR = process.env.HN_DATA_DIR || fileURLToPath(new URL('../data', import.meta.url))
+mkdirSync(DATA_DIR, { recursive: true })
+
+const instance = await DuckDBInstance.create(`${DATA_DIR}/hn.duckdb`, {
+  threads: process.env.HN_DUCKDB_THREADS || '2',
+  memory_limit: process.env.HN_DUCKDB_MEMORY || '1GB',
+})
+
+// Runs one async job at a time per connection (a DuckDB connection is not re-entrant).
+export class Mutex {
+  tail = Promise.resolve()
+  async run(fn) {
+    const prev = this.tail
+    let done
+    this.tail = new Promise((r) => (done = r))
+    await prev
+    try {
+      return await fn()
+    } finally {
+      done()
+    }
+  }
+}
+
+const writerConn = await instance.connect() // sync worker: all writes, plus reads that must see them
+const readerConn = await instance.connect() // API reads, never blocked by a write in progress
+const wLock = new Mutex()
+const rLock = new Mutex()
+
+const rows = (result) =>
+  result.getRowObjects().map((r) => {
+    for (const k in r) if (typeof r[k] === 'bigint') r[k] = Number(r[k])
+    return r
+  })
+
+/** Write statement (serialized). params: array for $1,$2.. or object for $name. */
+export const run = (sql, params) => wLock.run(() => writerConn.run(sql, params))
+/** Read on the writer connection (sees every committed write, queues with writes). */
+export const wall = (sql, params) => wLock.run(async () => rows(await writerConn.runAndReadAll(sql, params)))
+/** Read on the API connection. BIGINT values come back as numbers. */
+export const all = (sql, params) => rLock.run(async () => rows(await readerConn.runAndReadAll(sql, params)))
+export const get = async (sql, params) => (await all(sql, params))[0]
+
+// `IN` clause that takes a JSON array of ints as $ids, so one prepared statement serves any list length.
+export const IN_IDS = 'IN (SELECT unnest(CAST($ids AS INTEGER[])))'
+
+await run(`ATTACH '${DATA_DIR}/history.duckdb' AS hist`)
+
+await run(`
+CREATE TABLE IF NOT EXISTS items (
+  id INTEGER PRIMARY KEY,
+  type VARCHAR, author VARCHAR, time BIGINT, text VARCHAR, url VARCHAR, title VARCHAR,
+  score INTEGER, descendants INTEGER, parent INTEGER, poll INTEGER,
+  kids VARCHAR,            -- JSON array of child ids, in HN's display order
+  parts VARCHAR,           -- JSON array of poll option ids
+  dead BOOLEAN NOT NULL DEFAULT false,
+  deleted BOOLEAN NOT NULL DEFAULT false,
+  first_seen BIGINT NOT NULL,   -- ms epoch when this server first stored it; 0 = imported from an old copy
+  fetched_at BIGINT NOT NULL    -- ms epoch of the last content change
+);
+CREATE TABLE IF NOT EXISTS users (
+  id VARCHAR PRIMARY KEY,
+  created BIGINT, karma INTEGER, about VARCHAR,
+  submitted VARCHAR,       -- JSON array of item ids, newest first
+  fetched_at BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS feeds (
+  feed VARCHAR PRIMARY KEY,   -- top | new | best | ask | show | jobs
+  ids VARCHAR NOT NULL,       -- JSON array in rank order
+  updated_at BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS meta (k VARCHAR PRIMARY KEY, v VARCHAR);
+-- People and sites the reader follows. kind 'user' (value = HN username) or 'domain' (value = lowercase host, no www).
+CREATE TABLE IF NOT EXISTS follows (
+  kind VARCHAR NOT NULL, value VARCHAR NOT NULL, created_at BIGINT NOT NULL,
+  PRIMARY KEY (kind, value)
+);
+-- AI summaries of a story's article, one per story (regenerating replaces it).
+CREATE TABLE IF NOT EXISTS summaries (
+  item_id INTEGER PRIMARY KEY,
+  url VARCHAR, summary VARCHAR, model VARCHAR,
+  cost_usd DOUBLE, seconds DOUBLE, created_at BIGINT NOT NULL
+);
+
+-- Users and sites hidden from story lists. Same shape as follows.
+CREATE TABLE IF NOT EXISTS mutes (
+  kind VARCHAR NOT NULL, value VARCHAR NOT NULL, created_at BIGINT NOT NULL,
+  PRIMARY KEY (kind, value)
+);
+
+-- One row per changed field. field 'created' marks first sight; field 'kids' holds {"add":[..],"del":[..]}.
+CREATE TABLE IF NOT EXISTS hist.changes (
+  ts BIGINT NOT NULL,        -- ms epoch, when this server saw the change
+  kind VARCHAR NOT NULL,     -- 'item' | 'user'
+  id VARCHAR NOT NULL,
+  field VARCHAR NOT NULL,
+  old_value VARCHAR, new_value VARCHAR
+);
+-- The full ranking (up to 500 ids, rank = position) each time a list differs from the previous one.
+CREATE TABLE IF NOT EXISTS hist.rank_snapshots (
+  ts BIGINT NOT NULL,
+  feed VARCHAR NOT NULL,
+  ids INTEGER[] NOT NULL
+);
+`)
+
+export async function closeAll() {
+  try {
+    await run('CHECKPOINT')
+    await run('CHECKPOINT hist')
+  } catch {}
+  try {
+    writerConn.closeSync()
+    readerConn.closeSync()
+    instance.closeSync()
+  } catch {}
+}

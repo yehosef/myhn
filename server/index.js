@@ -1,0 +1,389 @@
+// One process: live HN sync into DuckDB, JSON API, browser event stream, static Vue build.
+import { statSync } from 'node:fs'
+import { join, normalize } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { all, get, IN_IDS, closeAll } from './db.js'
+import { hub } from './hub.js'
+import { summaryState, startSummary } from './summary.js'
+import { listFollows, addFollow, removeFollow, followsPage, parseTarget } from './follows.js'
+import { listMutes, addMute, removeMute, mutedFilter } from './mutes.js'
+import { start, getStatus, getItemNow, ensureItems, fetchUserNow, enqueue, FEEDS, RANK_HISTORY_FEEDS } from './sync.js'
+
+const PORT = Number(process.env.PORT || 9001)
+const DIST = fileURLToPath(new URL('../dist', import.meta.url))
+const PAGE_SIZE = 30
+const USER_TTL = 3_600_000
+
+const json = (data, status = 200) =>
+  new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } })
+
+const pub = (r) => ({
+  id: r.id,
+  type: r.type,
+  by: r.author,
+  time: r.time,
+  title: r.title,
+  url: r.url,
+  text: r.text,
+  score: r.score,
+  descendants: r.descendants,
+  parent: r.parent,
+  dead: !!r.dead,
+  deleted: !!r.deleted,
+})
+
+const rowsByIds = (ids) => (ids.length ? all(`SELECT * FROM items WHERE id ${IN_IDS}`, { ids: JSON.stringify(ids) }) : [])
+
+// ------------------------------------------------------------------ feeds
+
+// Trend = how far a story moved in this list compared with TREND_WINDOW_MS ago, from the ranking
+// snapshots. Climbing is positive, sliding is negative. Full color is a 4x change in position (which
+// is what shows near the top) or TREND_PLACES places moved (which is what shows further down),
+// whichever is larger. Skipped for "new" and "jobs", where position only reflects age.
+const TREND_WINDOW_MS = 45 * 60_000
+const TREND_FULL = Math.log(4)
+const TREND_PLACES = 15
+const TREND_FEEDS = new Set(['top', 'best', 'ask', 'show'])
+
+async function trendFor(feed, pageIds, rankOf) {
+  const out = new Map()
+  if (!TREND_FEEDS.has(feed)) return out
+  const old = await all(
+    `SELECT unnest(ids) AS id, unnest(range(1, len(ids) + 1)) AS rank
+     FROM (SELECT ids FROM hist.rank_snapshots WHERE feed = $feed AND ts <= $ts ORDER BY ts DESC LIMIT 1)`,
+    { feed, ts: Date.now() - TREND_WINDOW_MS },
+  )
+  if (!old.length) return out
+  const before = new Map(old.map((r) => [r.id, r.rank]))
+  pageIds.forEach((id) => {
+    const now = rankOf.get(id)
+    const was = before.get(id) ?? old.length + 1 // not listed then: counts as having just arrived
+    const byRatio = (Math.log(was) - Math.log(now)) / TREND_FULL
+    const byPlaces = (was - now) / TREND_PLACES
+    const t = Math.max(-1, Math.min(1, Math.abs(byRatio) > Math.abs(byPlaces) ? byRatio : byPlaces))
+    out.set(id, { trend: Math.round(t * 100) / 100, prevRank: before.get(id) ?? null })
+  })
+  return out
+}
+
+// Sort orders for any story list. Ties keep the list's own order. 'rank' is the feed's own ranking.
+const SORTS = {
+  points: (a, b) => (b.score ?? -1) - (a.score ?? -1),
+  comments: (a, b) => (b.descendants ?? -1) - (a.descendants ?? -1),
+  new: (a, b) => b.time - a.time,
+  old: (a, b) => a.time - b.time,
+}
+
+// A request covers `count` consecutive pages starting at `page`; the result is split per page so the
+// browser can keep appending (endless scroll) or refresh everything it has loaded in one call.
+const MAX_PAGES = 40
+const pagesOf = (page, chunks) => chunks.map((c, i) => ({ page: page + i, ...c }))
+
+async function feedPage(feed, page, sort = 'rank', min = 0, count = 1) {
+  const row = await get('SELECT ids, updated_at FROM feeds WHERE feed = $feed', { feed })
+  if (!row) return { feed, pageSize: PAGE_SIZE, sort, total: 0, updatedAt: 0, pages: [{ page, ids: [], stories: [] }] }
+  const ranking = JSON.parse(row.ids)
+  const rankOf = new Map(ranking.map((id, i) => [id, i + 1]))
+  const offset = (page - 1) * PAGE_SIZE
+  const span = count * PAGE_SIZE
+  let idChunks // ids per page, in display order
+  let rows
+  let total = ranking.length
+  const muted = await mutedFilter()
+  if (feed === 'jobs') min = 0 // jobs have no points
+  if (SORTS[sort] || muted.active || min > 0) {
+    // Sorting and filtering need every item of the list (at most 500, normally all stored already).
+    await ensureItems(ranking, { timeoutMs: 8000 })
+    const all500 = (await rowsByIds(ranking)).filter((r) => !r.dead && !r.deleted && !muted(r) && (r.score ?? 0) >= min)
+    all500.sort((a, b) => (SORTS[sort]?.(a, b) || 0) || rankOf.get(a.id) - rankOf.get(b.id))
+    total = all500.length
+    rows = all500.slice(offset, offset + span)
+  } else {
+    const ids = ranking.slice(offset, offset + span)
+    await ensureItems(ids, { timeoutMs: 5000 })
+    rows = await rowsByIds(ids)
+    const byId = new Map(rows.map((r) => [r.id, r]))
+    rows = ids.map((id) => byId.get(id)).filter(Boolean)
+  }
+  const pageIds = rows.map((r) => r.id)
+  const trends = await trendFor(feed, pageIds, rankOf)
+  const make = (r) => ({ ...pub(r), rank: rankOf.get(r.id), ...(trends.get(r.id) ?? {}) })
+  const live = (r) => !r.dead && !r.deleted
+  const chunks = []
+  for (let i = 0; i < count; i++) {
+    const part = rows.slice(i * PAGE_SIZE, (i + 1) * PAGE_SIZE)
+    chunks.push({ ids: part.map((r) => r.id), stories: part.filter(live).map(make) })
+  }
+  return { feed, pageSize: PAGE_SIZE, sort, total, updatedAt: row.updated_at, pages: pagesOf(page, chunks) }
+}
+
+// Followed users and domains, newest stories first. Each story says which follow brought it in.
+async function followsFeed(page, sort, min, count = 1) {
+  const { total, rows } = await followsPage(page, PAGE_SIZE, sort, min, count)
+  const chunks = []
+  for (let i = 0; i < count; i++) {
+    const part = rows.slice(i * PAGE_SIZE, (i + 1) * PAGE_SIZE)
+    chunks.push({ ids: part.map((r) => r.id), stories: part.map((r) => ({ ...pub(r), why: { kind: r.why_kind, value: r.why_value } })) })
+  }
+  return { feed: 'follows', pageSize: PAGE_SIZE, sort, total, updatedAt: Date.now(), pages: pagesOf(page, chunks) }
+}
+
+// ------------------------------------------------------------------ item + comment tree
+
+async function itemTree(id) {
+  const root = (await get('SELECT * FROM items WHERE id = $id', { id })) ?? (await getItemNow(id))
+  if (!root) return null
+  const rootNode = { ...pub(root), children: [] }
+  const nodes = new Map([[root.id, rootNode]])
+  let level = [root]
+  let budget = 1500 // on-demand network fetches for a thread that is not stored yet
+  const deadline = Date.now() + 6000 // one time limit for the whole tree, not per level
+  let incomplete = false
+  for (let depth = 0; depth < 80 && level.length; depth++) {
+    const kidIds = level.flatMap((r) => (r.kids ? JSON.parse(r.kids) : []))
+    if (!kidIds.length) break
+    let kidRows = await rowsByIds(kidIds)
+    if (kidRows.length < kidIds.length && budget > 0 && Date.now() < deadline) {
+      const before = kidRows.length
+      await ensureItems(kidIds, { limit: budget, deadline })
+      kidRows = await rowsByIds(kidIds)
+      budget -= kidRows.length - before
+    }
+    if (kidRows.length < kidIds.length) incomplete = true
+    const byId = new Map(kidRows.map((r) => [r.id, r]))
+    const next = []
+    for (const r of level) {
+      if (!r.kids) continue
+      for (const kid of JSON.parse(r.kids)) {
+        const c = byId.get(kid)
+        if (!c || c.dead) continue
+        const node = { ...pub(c), children: [] }
+        if (c.deleted) node.text = null
+        nodes.get(r.id).children.push(node)
+        nodes.set(c.id, node)
+        next.push(c)
+      }
+    }
+    level = next
+  }
+  const prune = (n) => {
+    n.children = n.children.filter((c) => {
+      prune(c)
+      return !(c.deleted && c.children.length === 0)
+    })
+  }
+  prune(rootNode)
+  // Return what exists now; the crawler fills in the rest and the page refetches on the live event.
+  if (incomplete) enqueue(root.id, 0, true)
+  return rootNode
+}
+
+// ------------------------------------------------------------------ history
+
+async function itemHistory(id) {
+  const row = await get('SELECT first_seen, time FROM items WHERE id = $id', { id })
+  if (!row) return null
+  const score = []
+  const descendants = []
+  const points = await all(
+    `SELECT ts, field, CAST(new_value AS INTEGER) AS v FROM hist.changes
+     WHERE kind = 'item' AND id = $id AND field IN ('score','descendants') ORDER BY ts`,
+    { id: String(id) },
+  )
+  for (const r of points) (r.field === 'score' ? score : descendants).push([r.ts, r.v])
+  const ranks = {}
+  const from = Math.max(0, (row.time ?? 0) * 1000 - 3_600_000)
+  for (const feed of RANK_HISTORY_FEEDS) {
+    // list_position is 1-based and NULL when the story is not in that snapshot.
+    const snaps = await all(
+      'SELECT ts, list_position(ids, $id) AS rank FROM hist.rank_snapshots WHERE feed = $feed AND ts >= $from ORDER BY ts',
+      { id, feed, from },
+    )
+    const pts = []
+    let prev = null
+    let seen = false
+    for (const s of snaps) {
+      const rank = s.rank ?? null
+      if (rank !== prev && (rank !== null || seen)) pts.push([s.ts, rank])
+      if (rank !== null) seen = true
+      prev = rank
+    }
+    if (pts.length) ranks[feed] = pts
+  }
+  const changes = await all(
+    `SELECT ts, field, old_value AS "old", new_value AS "new" FROM hist.changes
+     WHERE kind = 'item' AND id = $id AND field NOT IN ('score','descendants') ORDER BY ts DESC LIMIT 50`,
+    { id: String(id) },
+  )
+  return { id, firstSeen: row.first_seen, score, descendants, ranks, changes }
+}
+
+// ------------------------------------------------------------------ users
+
+async function userPage(id) {
+  let u = await get('SELECT * FROM users WHERE id = $id', { id })
+  if (!u || Date.now() - u.fetched_at > USER_TTL) {
+    try {
+      await fetchUserNow(id)
+    } catch (e) {
+      if (!u) throw e
+    }
+    u = await get('SELECT * FROM users WHERE id = $id', { id })
+  }
+  const submitted = u.submitted ? JSON.parse(u.submitted) : []
+  const sample = submitted.slice(0, 100)
+  await ensureItems(sample, { timeoutMs: 6000 })
+  const byId = new Map((await rowsByIds(sample)).map((r) => [r.id, r]))
+  const stories = sample
+    .map((i) => byId.get(i))
+    .filter((r) => r && r.type === 'story' && r.title && !r.dead && !r.deleted) // HN serves bare stubs for removed stories
+    .map(pub)
+  return { id: u.id, created: u.created, karma: u.karma, about: u.about, submittedCount: submitted.length, stories }
+}
+
+// ------------------------------------------------------------------ routing
+
+// Actions that change stored state or spend money: only from this computer and this site's own pages.
+const localOnly = (req, server) => {
+  const ip = server.requestIP(req)?.address
+  const origin = req.headers.get('origin')
+  const sameSite = !origin || new URL(origin).host === req.headers.get('host')
+  return ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(ip) && sameSite
+}
+
+const pageParam = (url) => Math.max(1, Number(url.searchParams.get('page')) || 1)
+const countParam = (url) => Math.min(MAX_PAGES, Math.max(1, Number(url.searchParams.get('pages')) || 1))
+const minParam = (url) => Math.max(0, Math.floor(Number(url.searchParams.get('min')) || 0))
+
+// GET lists; POST adds and DELETE removes, both only from this computer.
+async function listApi(req, server, { list, add, remove }) {
+  if (req.method === 'GET') return json(await list())
+  if (!localOnly(req, server)) return json({ error: 'This can only be changed from the computer running the reader' }, 403)
+  const body = await req.json().catch(() => ({}))
+  if (req.method === 'POST') {
+    const t = parseTarget(body.target)
+    if (!t) return json({ error: 'Enter an HN username (letters, digits, - and _) or a domain like example.com' }, 400)
+    try {
+      return json(await add(t.kind, t.value))
+    } catch (e) {
+      return json({ error: e.message }, 400)
+    }
+  }
+  if (req.method === 'DELETE') {
+    if (!['user', 'domain'].includes(body.kind) || !body.value) return json({ error: 'kind and value required' }, 400)
+    await remove(body.kind, body.value)
+    return json({ ok: true })
+  }
+  return json({ error: 'method not allowed' }, 405)
+}
+
+async function api(req, url, server) {
+  const p = url.pathname
+  let m
+  if (p === '/api/events') {
+    server.timeout(req, 0)
+    return hub.sse([['status', getStatus()]])
+  }
+  if (p === '/api/status') return json(getStatus())
+  if (p === '/api/stats') {
+    const [c, sn] = await Promise.all([get('SELECT count(*) AS n FROM hist.changes'), get('SELECT count(*) AS n FROM hist.rank_snapshots')])
+    // used_blocks vs free_blocks over time shows whether the files grow or reuse their space.
+    const db = await all('SELECT database_name AS name, used_blocks, free_blocks, total_blocks, block_size FROM pragma_database_size()')
+    const byFeed = await all('SELECT feed, count(*) AS n FROM hist.rank_snapshots GROUP BY feed ORDER BY feed')
+    return json({ ...getStatus(), changes: c.n, snapshots: sn.n, snapshotsByFeed: Object.fromEntries(byFeed.map((r) => [r.feed, r.n])), db })
+  }
+  if (p === '/api/changes') {
+    const limit = Math.min(500, Number(url.searchParams.get('limit')) || 100)
+    return json(
+      await all(
+        `SELECT ts, kind, id, field, old_value AS "old", new_value AS "new" FROM hist.changes ORDER BY ts DESC LIMIT $limit`,
+        { limit },
+      ),
+    )
+  }
+  if (p === '/api/follows') return listApi(req, server, { list: listFollows, add: addFollow, remove: removeFollow })
+  if (p === '/api/mutes') return listApi(req, server, { list: listMutes, add: addMute, remove: removeMute })
+  if (p === '/api/feed/follows') {
+    const sort = url.searchParams.get('sort')
+    return json(await followsFeed(pageParam(url), SORTS[sort] ? sort : 'new', minParam(url), countParam(url)))
+  }
+  if ((m = p.match(/^\/api\/feed\/(\w+)$/))) {
+    if (!FEEDS[m[1]]) return json({ error: 'unknown feed' }, 404)
+    const page = Math.max(1, Number(url.searchParams.get('page')) || 1)
+    const sort = url.searchParams.get('sort')
+    return json(await feedPage(m[1], page, SORTS[sort] ? sort : 'rank', minParam(url), countParam(url)))
+  }
+  if ((m = p.match(/^\/api\/item\/(\d+)\/summary$/))) {
+    const id = Number(m[1])
+    if (req.method !== 'POST') return json(await summaryState(id))
+    // Starting a summary spends Claude usage: only from this computer and only from this site's own pages.
+    if (!localOnly(req, server)) {
+      return json({ error: 'Summaries can only be started from the computer running the reader' }, 403)
+    }
+    const body = await req.json().catch(() => ({}))
+    try {
+      return json(await startSummary(id, { force: !!body.force }))
+    } catch (e) {
+      return json({ error: e.message }, 400)
+    }
+  }
+  if ((m = p.match(/^\/api\/item\/(\d+)\/history$/))) {
+    const h = await itemHistory(Number(m[1]))
+    return h ? json(h) : json({ error: 'not found' }, 404)
+  }
+  if ((m = p.match(/^\/api\/item\/(\d+)$/))) {
+    const tree = await itemTree(Number(m[1]))
+    return tree ? json(tree) : json({ error: 'not found' }, 404)
+  }
+  if ((m = p.match(/^\/api\/user\/([^/]+)$/))) {
+    try {
+      return json(await userPage(decodeURIComponent(m[1])))
+    } catch {
+      return json({ error: 'not found' }, 404)
+    }
+  }
+  return json({ error: 'not found' }, 404)
+}
+
+function serveStatic(pathname) {
+  const rel = normalize(decodeURIComponent(pathname)).replace(/^(\.\.[/\\])+/, '')
+  const file = join(DIST, rel)
+  if (file.startsWith(DIST)) {
+    try {
+      if (statSync(file).isFile()) {
+        const immutable = rel.startsWith('/assets/')
+        return new Response(Bun.file(file), {
+          headers: { 'Cache-Control': immutable ? 'public, max-age=31536000, immutable' : 'no-cache' },
+        })
+      }
+    } catch {}
+  }
+  // History-mode routes (/top, /item/123, ...) all get the app shell.
+  return new Response(Bun.file(join(DIST, 'index.html')), { headers: { 'Cache-Control': 'no-cache' } })
+}
+
+const server = Bun.serve({
+  port: PORT,
+  idleTimeout: 255,
+  async fetch(req, server) {
+    const url = new URL(req.url)
+    try {
+      if (url.pathname.startsWith('/api/')) return await api(req, url, server)
+      return serveStatic(url.pathname)
+    } catch (e) {
+      console.error(new Date().toISOString(), 'request failed', url.pathname, e)
+      return json({ error: 'internal error' }, 500)
+    }
+  },
+})
+
+process.on('unhandledRejection', (e) => console.error(new Date().toISOString(), 'unhandledRejection', e))
+for (const sig of ['SIGINT', 'SIGTERM']) {
+  process.on(sig, async () => {
+    await closeAll()
+    process.exit(0)
+  })
+}
+
+await start()
+console.log(`hn-reader listening on http://localhost:${server.port}`)

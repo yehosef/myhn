@@ -1,0 +1,51 @@
+# Changelog
+
+## 0.6.0 — 2026-12-01
+- Min points: a number box in the "Sort:" row hides stories below that many points on every list except
+  Jobs. It is remembered in the browser; the page count and position numbers follow the filtered list
+  (hover a position number for the story's real rank).
+- Mute list: hide a user's or a site's stories from every list. Mute from the "mute user" / "mute site"
+  links that appear when hovering a story, from the Mute buttons on user and story pages, or on the new
+  Muted page (header link). Muting wins over following. Comments and user pages are not affected.
+- Comments show how long after their parent (or the story, for top-level comments) they were posted,
+  for example "3 hours ago · 1m 45s after". Hover for the wording.
+  Deploy target: local pm2 app `hn-reader` on port 9001 (needs `bun run build` and `pm2 restart hn-reader`).
+
+## 0.5.0 — 2026-12-01
+- Following: follow HN users and websites. A "Following" tab lists every stored story from them, newest
+  first, with the reason ("via following pg" or "via site github.com") and updates live as new stories
+  arrive. Follow or unfollow from the Following tab (type a username, a domain or a URL), from a user
+  page, or from a story page (author and site). Following a user also loads their recent submissions.
+  A followed domain includes its subdomains. Changing follows works only from the computer running the reader.
+- Sorting: every story list (Top, New, Best, Ask, Show, Jobs, Following) can be sorted by points,
+  comments, newest or oldest from a "Sort:" row, kept in the page address (`?sort=points`) so it can be
+  bookmarked and survives paging. Feed lists sort their whole 500 stories, not just the visible page; the
+  tooltip on the position number shows the story's real rank. While a points or comments sort is open and
+  Live updates is on, the list re-sorts as numbers change. User pages sort their recent stories the same
+  way and show comment counts; removed stories no longer appear there.
+- Rank history is no longer stored for New and Jobs, where position only reflects age. Their old
+  snapshots were deleted.
+  Deploy target: local pm2 app `hn-reader` on port 9001 (needs `bun run build` and `pm2 restart hn-reader`).
+
+## 0.4.0 — 2026-11-30
+- "Live updates" switch in the header, on by default and remembered per browser: stories move to their
+  new rank with a flash. Off: the page stays put and shows an "Updates available" button.
+- "Summarize with Claude" on story pages: the server runs the `claude` command with web access only,
+  stores the summary in `hn.duckdb` (table `summaries`) and shows it with time and cost. Started only
+  from this computer. Deploy target: local pm2 app `hn-reader` on port 9001.
+
+## 0.3.0 — 2026-11-30
+- Storage moved from SQLite to DuckDB (`data/hn.duckdb`, `data/history.duckdb`). Same pages and API.
+  Deploy target: local pm2 app `hn-reader` on port 9001.
+- Item history and ranking history are queried in SQL; rank history uses integer lists.
+- Only one process can open the DuckDB files, so ad-hoc `duckdb` CLI sessions need the server stopped.
+- The old SQLite files (`data/hn.sqlite`, `data/history.sqlite`) and the old code (`.backup-sqlite/`) are
+  kept as a rollback and are not read any more. `scripts/migrate-sqlite-to-duckdb.js` copies them over.
+
+## 0.2.0 — 2026-11-30
+- Always-on server (pm2, port 9001): live sync from Hacker News into SQLite, change history, ranking
+  snapshots, instant pages, live indicator, score and ranking updates in the browser.
+- One-off import of the old hn-sync DuckDB sample (691k items, 43k users).
+
+## 0.1.0 — 2026-11-23
+- First reader: Vue pages reading straight from the Hacker News API.

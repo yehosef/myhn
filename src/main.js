@@ -1,0 +1,32 @@
+import { createApp } from 'vue'
+import { createRouter, createWebHistory } from 'vue-router'
+import App from './App.vue'
+import StoryList from './views/StoryList.vue'
+import ItemView from './views/ItemView.vue'
+import UserView from './views/UserView.vue'
+import MutedView from './views/MutedView.vue'
+import { FEEDS, SORTS } from './api.js'
+import { startLive } from './live.js'
+import './style.css'
+
+const routes = [
+  { path: '/', redirect: '/top' },
+  ...Object.keys(FEEDS).map((feed) => ({
+    path: `/${feed}`,
+    component: StoryList,
+    props: (route) => ({ feed, sort: route.query.sort in SORTS ? route.query.sort : '' }),
+  })),
+  { path: '/item/:id', component: ItemView, props: true },
+  { path: '/user/:id', component: UserView, props: true },
+  { path: '/muted', component: MutedView },
+  { path: '/:rest(.*)*', redirect: '/top' },
+]
+
+const router = createRouter({
+  history: createWebHistory(),
+  routes,
+  scrollBehavior: (to, from, saved) => saved || { top: 0 },
+})
+
+startLive()
+createApp(App).use(router).mount('#app')
