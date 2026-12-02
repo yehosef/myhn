@@ -1,6 +1,7 @@
 <script setup>
 // Score and list ranking over time, from the server's change log and ranking snapshots.
-// Points, comments and list ranking over time share one time axis. Hovering shows the exact values at
+// Points (left axis) and comments (right axis) share the upper panel; list ranking is below, on the same
+// time axis. Hovering shows the exact values at
 // that moment. A long history shows a fixed 12-hour window: drag (or swipe sideways) to look back.
 import { ref, computed, watch, onMounted } from 'vue'
 import { fetchHistory } from '../api.js'
@@ -19,9 +20,8 @@ onMounted(load)
 watch(() => props.refresh, load)
 
 const W = 720
-const PAD = { l: 46, r: 14, t: 8, b: 22 }
-const H_SCORE = 110
-const H_COMM = 62
+const PAD = { l: 46, r: 46, t: 16, b: 22 }
+const H_SCORE = 140
 const H_RANK = 100
 const GAP = 26
 const WINDOW_MS = 12 * 3_600_000 // longer histories are panned through a window this wide
@@ -36,6 +36,12 @@ const LISTS = {
 }
 const RANK_TICKS = [1, 3, 10, 30, 100, 500]
 const MAX_RANK = 500
+
+// Round up to two significant digits (628 → 630), for an axis maximum.
+const roundUp = (v) => {
+  const mag = 10 ** Math.max(0, Math.floor(Math.log10(v)) - 1)
+  return Math.ceil(v / mag) * mag
+}
 
 // Value of a step series [[t, v], ...] at time t (null before the first point).
 function at(points, t) {
@@ -76,12 +82,14 @@ const model = computed(() => {
   const yBotScore = PAD.t + H_SCORE
   const ys = (v) => yBotScore - (v / maxScore) * H_SCORE
   const hasComments = d.descendants.length > 0
-  const maxComments = niceMax(Math.max(...d.descendants.map((p) => p[1]), 1))
-  const yTopComm = yBotScore + GAP
-  const yBotComm = hasComments ? yTopComm + H_COMM : yBotScore
-  const yc = (v) => yBotComm - (v / maxComments) * H_COMM
+  // The comments axis is stretched so that its peak sits well below the points peak; with each axis simply
+  // rounded to its own maximum the two lines often land exactly on top of each other.
+  const peakComments = Math.max(...d.descendants.map((p) => p[1]), 1)
+  const peakShare = Math.max(...d.score.map((p) => p[1]), 1) / maxScore
+  const maxComments = roundUp(Math.max(peakComments / (peakShare * 0.65), 10))
+  const yc = (v) => yBotScore - (v / maxComments) * H_SCORE // own scale, same panel as points
   const hasRank = lists.length > 0
-  const yTopRank = yBotComm + GAP
+  const yTopRank = yBotScore + GAP
   const yBotRank = yTopRank + H_RANK
   const yr = (r) => yTopRank + (Math.log(r) / Math.log(MAX_RANK)) * H_RANK // rank 1 at the top
   const bottom = hasRank ? yBotRank : yBotScore
@@ -121,7 +129,7 @@ const model = computed(() => {
   })
   return {
     score, comments, hasComments, maxComments, lists, hasRank, maxScore, t0, t1, fullT0, fullT1, pannable, maxOffset, off, plotW, height, bottom, x, ys, yc, yr, xTicks,
-    yTopScore, yBotScore, yTopComm, yBotComm, yTopRank, yBotRank, points: d.score.length,
+    yTopScore, yBotScore, yTopRank, yBotRank, points: d.score.length,
     peak: Math.max(...d.score.map((p) => p[1])),
     scoreSeries: d.score, commentSeries: d.descendants,
   }
@@ -236,23 +244,20 @@ const tip = computed(() => {
         <defs>
           <clipPath :id="`plot-${id}`"><rect :x="PAD.l" :y="0" :width="model.plotW" :height="model.height" /></clipPath>
         </defs>
-        <!-- score panel -->
-        <text :x="PAD.l" :y="model.yTopScore - 0" class="panel-title" dy="-1">Points</text>
+        <!-- points (left axis) and comments (right axis) -->
+        <text :x="PAD.l" :y="model.yTopScore - 7" class="panel-title axis-points">Points</text>
+        <text v-if="model.hasComments" :x="W - PAD.r" :y="model.yTopScore - 7" class="panel-title axis-comments" text-anchor="end">Comments</text>
         <g class="grid">
-          <line v-for="v in [0, model.maxScore / 2, model.maxScore]" :key="v" :x1="PAD.l" :x2="W - PAD.r" :y1="model.ys(v)" :y2="model.ys(v)" />
+          <line v-for="f in [0, 0.5, 1]" :key="f" :x1="PAD.l" :x2="W - PAD.r" :y1="model.ys(model.maxScore * f)" :y2="model.ys(model.maxScore * f)" />
         </g>
-        <text v-for="v in [0, model.maxScore / 2, model.maxScore]" :key="`s${v}`" :x="PAD.l - 6" :y="model.ys(v) + 3" class="tick" text-anchor="end">{{ Math.round(v) }}</text>
-        <g :clip-path="`url(#plot-${id})`"><path :d="model.score" class="score" :class="{ dim: focus }" /></g>
-
-        <!-- comments panel -->
+        <text v-for="f in [0, 0.5, 1]" :key="`s${f}`" :x="PAD.l - 6" :y="model.ys(model.maxScore * f) + 3" class="tick axis-points" text-anchor="end">{{ Math.round(model.maxScore * f) }}</text>
         <template v-if="model.hasComments">
-          <text :x="PAD.l" :y="model.yTopComm - 10" class="panel-title">Comments</text>
-          <g class="grid">
-            <line v-for="v in [0, model.maxComments]" :key="v" :x1="PAD.l" :x2="W - PAD.r" :y1="model.yc(v)" :y2="model.yc(v)" />
-          </g>
-          <text v-for="v in [0, model.maxComments]" :key="`c${v}`" :x="PAD.l - 6" :y="model.yc(v) + 3" class="tick" text-anchor="end">{{ Math.round(v) }}</text>
-          <g :clip-path="`url(#plot-${id})`"><path :d="model.comments" class="comments-line" :class="{ dim: focus }" /></g>
+          <text v-for="f in [0, 0.5, 1]" :key="`c${f}`" :x="W - PAD.r + 6" :y="model.yc(model.maxComments * f) + 3" class="tick axis-comments">{{ Math.round(model.maxComments * f) }}</text>
         </template>
+        <g :clip-path="`url(#plot-${id})`">
+          <path v-if="model.hasComments" :d="model.comments" class="comments-line" :class="{ dim: focus }" />
+          <path :d="model.score" class="score" :class="{ dim: focus }" />
+        </g>
 
         <!-- rank panel -->
         <template v-if="model.hasRank">

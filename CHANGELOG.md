@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.1 — 2026-12-02
+- History chart: points and comments now share one panel, with points on the left axis and comments on
+  the right (axis labels in the line's color). The comments axis is stretched so the two lines do not
+  sit on top of each other.
+  Deploy target: local pm2 app `hn-reader` on port 9001 (needs `bun run build`).
+
 ## 0.7.0 — 2026-12-01
 - Endless scroll replaces the Previous/More buttons on every story list. Each page is a block with a
   "Page N" label to the left of the numbers that stays at the top of the screen until the next page
