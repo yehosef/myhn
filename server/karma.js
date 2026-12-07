@@ -1,5 +1,6 @@
 // "Comment karma": the combined karma of everyone who commented on a story, each person once.
-// Only the karma number is read from HN (user/<name>/karma), and it is kept for a day.
+// Karma comes from the stored user record or the small karma table, whichever was fetched later; when
+// that is missing or over a day old, only the number is read from HN (user/<name>/karma).
 import { run, all } from './db.js'
 
 const TTL_MS = 86_400_000
@@ -7,8 +8,6 @@ const PARALLEL = 16
 const BUDGET_MS = 8000
 const BASE = 'https://hacker-news.firebaseio.com/v0'
 const inFlight = new Map() // name -> promise, so two requests do not fetch the same person twice
-
-const names = (list) => ({ names: JSON.stringify(list) })
 
 function fetchKarma(name) {
   let p = inFlight.get(name)
@@ -26,23 +25,25 @@ function fetchKarma(name) {
 
 /** Returns { total, commenters, known }; known < commenters means some are still to be fetched. */
 export async function commentKarma(id) {
-  const commenters = (
-    await all(
-      `WITH RECURSIVE t AS (
-         SELECT id, author, deleted FROM items WHERE parent = $id AND type = 'comment' AND NOT dead
-         UNION ALL
-         SELECT i.id, i.author, i.deleted FROM items i JOIN t ON i.parent = t.id WHERE i.type = 'comment' AND NOT i.dead
-       )
-       SELECT DISTINCT author FROM t WHERE author IS NOT NULL AND NOT deleted`,
-      { id },
-    )
-  ).map((r) => r.author)
+  // One row per commenter with the newest copy of their karma we hold (fetched_at 0 = none).
+  const rows = await all(
+    `WITH RECURSIVE t AS (
+       SELECT id, author, deleted FROM items WHERE parent = $id AND type = 'comment' AND NOT dead
+       UNION ALL
+       SELECT i.id, i.author, i.deleted FROM items i JOIN t ON i.parent = t.id WHERE i.type = 'comment' AND NOT i.dead
+     ),
+     c AS (SELECT DISTINCT author FROM t WHERE author IS NOT NULL AND NOT deleted)
+     SELECT c.author,
+            CASE WHEN coalesce(u.fetched_at, 0) >= coalesce(k.fetched_at, 0) THEN u.karma ELSE k.karma END AS karma,
+            greatest(coalesce(u.fetched_at, 0), coalesce(k.fetched_at, 0)) AS fetched_at
+     FROM c LEFT JOIN users u ON u.id = c.author LEFT JOIN karma k ON k.id = c.author`,
+    { id },
+  )
+  const commenters = rows.map((r) => r.author)
   if (!commenters.length) return { total: 0, commenters: 0, known: 0 }
 
-  const stored = await all('SELECT id, karma, fetched_at FROM karma WHERE id IN (SELECT unnest(CAST($names AS VARCHAR[])))', names(commenters))
-  const have = new Map(stored.map((r) => [r.id, r.karma])) // a stale value still beats none
-  const fresh = new Set(stored.filter((r) => Date.now() - r.fetched_at < TTL_MS).map((r) => r.id))
-  const due = commenters.filter((n) => !fresh.has(n))
+  const have = new Map(rows.filter((r) => r.fetched_at > 0).map((r) => [r.author, r.karma])) // a stale value still beats none
+  const due = rows.filter((r) => Date.now() - r.fetched_at >= TTL_MS).map((r) => r.author)
 
   const fetched = []
   const deadline = Date.now() + BUDGET_MS

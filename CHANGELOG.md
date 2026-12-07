@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.11.1 — 2026-12-07
+- Comment karma uses the user records the reader already holds, so fewer people are looked up on
+  Hacker News again.
+  Deploy target: local pm2 app `hn-reader` on port 9001 (needs `pm2 restart hn-reader`).
+
 ## 0.11.0 — 2026-12-07
 - Story pages show "comment karma": the combined karma of everyone who commented, each person counted
   once, with the number of people. A "+" means some are still being looked up.
