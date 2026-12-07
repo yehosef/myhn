@@ -30,14 +30,14 @@ const after = computed(() => {
       <div class="meta">
         <button class="toggle" @click="collapsed = !collapsed">[{{ collapsed ? '+' : '–' }}]</button>
         <RouterLink v-if="node.by" :to="`/user/${node.by}`">{{ node.by }}</RouterLink>
-        <span v-else>[deleted]</span>
+        <span v-else>{{ node.dead ? '[flagged]' : '[deleted]' }}</span>
         {{ timeAgo(node.time) }}
         <span v-if="after" class="after" :title="after.title">· {{ after.text }} after</span>
         <span v-if="collapsed && node.children.length" class="muted">({{ countAll(node) }} hidden<span v-if="countNew(node)" class="new-count">, {{ countNew(node) }} new</span>)</span>
       </div>
       <template v-if="!collapsed">
         <div v-if="node.text" class="text" :class="{ clamp: clamped }" :title="clamped ? 'Click to read it all' : null" @click="clamped && (expanded = true)" v-html="node.text"></div>
-        <p v-else class="muted">[deleted]</p>
+        <p v-else class="muted">{{ node.dead ? '[flagged]' : '[deleted]' }}</p>
       </template>
     </div>
     <CommentList v-if="!collapsed && node.children.length" :nodes="node.children" :parent="node" :all="all" />

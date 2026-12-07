@@ -13,6 +13,10 @@ import { commentKarma, listKarma } from './karma.js'
 import { start, getStatus, getItemNow, ensureItems, fetchUserNow, enqueue, FEEDS, RANK_HISTORY_FEEDS } from './sync.js'
 
 const PORT = Number(process.env.PORT || 9001)
+const HOST = process.env.HN_HOST || '127.0.0.1' // this computer only; the reader has no password
+// A request must be addressed to this computer by name. A web page that points its own domain at
+// 127.0.0.1 (DNS rebinding) still sends that domain, and is turned away.
+const OWN_NAMES = new Set(['localhost', '127.0.0.1', '[::1]'])
 const DIST = fileURLToPath(new URL('../dist', import.meta.url))
 const PAGE_SIZE = 30
 const USER_TTL = 3_600_000
@@ -161,9 +165,11 @@ async function itemTree(id) {
       if (!r.kids) continue
       for (const kid of JSON.parse(r.kids)) {
         const c = byId.get(kid)
-        if (!c || c.dead) continue
+        if (!c) continue
         const node = { ...pub(c), children: [] }
-        if (c.deleted) node.text = null
+        // Flagged and deleted comments stay only as a placeholder over their replies.
+        if (c.deleted || c.dead) node.text = null
+        if (c.dead) node.by = null
         nodes.get(r.id).children.push(node)
         nodes.set(c.id, node)
         next.push(c)
@@ -174,7 +180,7 @@ async function itemTree(id) {
   const prune = (n) => {
     n.children = n.children.filter((c) => {
       prune(c)
-      return !(c.deleted && c.children.length === 0)
+      return !((c.deleted || c.dead) && c.children.length === 0)
     })
   }
   prune(rootNode)
@@ -250,11 +256,13 @@ async function userPage(id) {
 // ------------------------------------------------------------------ routing
 
 // Actions that change stored state or spend money: only from this computer and this site's own pages.
+// The JSON content type cannot be sent across sites without the browser asking first.
 const localOnly = (req, server) => {
   const ip = server.requestIP(req)?.address
   const origin = req.headers.get('origin')
-  const sameSite = !origin || new URL(origin).host === req.headers.get('host')
-  return ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(ip) && sameSite
+  const sameSite = !origin || (URL.canParse(origin) && new URL(origin).host === req.headers.get('host'))
+  const isJson = req.headers.get('content-type')?.startsWith('application/json')
+  return ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(ip) && sameSite && !!isJson
 }
 
 const idsParam = (url) =>
@@ -386,10 +394,12 @@ function serveStatic(pathname) {
 
 const server = Bun.serve({
   port: PORT,
+  hostname: HOST,
   idleTimeout: 255,
   async fetch(req, server) {
     const url = new URL(req.url)
     try {
+      if (!OWN_NAMES.has(url.hostname)) return json({ error: 'Open the reader as http://localhost' }, 403)
       if (url.pathname.startsWith('/api/')) return await api(req, url, server)
       return serveStatic(url.pathname)
     } catch (e) {

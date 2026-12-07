@@ -30,13 +30,13 @@ export async function withNewComments(stories) {
   if (!ids.length) return stories
   const rows = await all(
     `WITH RECURSIVE t AS (
-       SELECT parent AS root, id, time, deleted FROM items
-       WHERE parent IN (SELECT unnest(CAST($ids AS INTEGER[]))) AND type = 'comment' AND NOT dead
+       SELECT parent AS root, id, time, deleted, dead FROM items
+       WHERE parent IN (SELECT unnest(CAST($ids AS INTEGER[]))) AND type = 'comment'
        UNION ALL
-       SELECT t.root, i.id, i.time, i.deleted FROM items i JOIN t ON i.parent = t.id
-       WHERE i.type = 'comment' AND NOT i.dead
+       SELECT t.root, i.id, i.time, i.deleted, i.dead FROM items i JOIN t ON i.parent = t.id
+       WHERE i.type = 'comment'
      )
-     SELECT root, count(*) AS n FROM t WHERE time > $at AND NOT deleted GROUP BY root`,
+     SELECT root, count(*) AS n FROM t WHERE time > $at AND NOT deleted AND NOT dead GROUP BY root`,
     { ids: JSON.stringify(ids), at },
   )
   const counts = new Map(rows.map((r) => [r.root, r.n]))

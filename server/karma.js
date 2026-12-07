@@ -36,11 +36,11 @@ async function save(fetched) {
 const commenterRows = (ids) =>
   all(
     `WITH RECURSIVE t AS (
-       SELECT parent AS root, id, author, deleted FROM items WHERE parent ${IN_IDS} AND type = 'comment' AND NOT dead
+       SELECT parent AS root, id, author, deleted, dead FROM items WHERE parent ${IN_IDS} AND type = 'comment'
        UNION ALL
-       SELECT t.root, i.id, i.author, i.deleted FROM items i JOIN t ON i.parent = t.id WHERE i.type = 'comment' AND NOT i.dead
+       SELECT t.root, i.id, i.author, i.deleted, i.dead FROM items i JOIN t ON i.parent = t.id WHERE i.type = 'comment'
      ),
-     c AS (SELECT DISTINCT root, author FROM t WHERE author IS NOT NULL AND NOT deleted)
+     c AS (SELECT DISTINCT root, author FROM t WHERE author IS NOT NULL AND NOT deleted AND NOT dead)
      SELECT c.root, c.author,
             CASE WHEN coalesce(u.fetched_at, 0) >= coalesce(k.fetched_at, 0) THEN u.karma ELSE k.karma END AS karma,
             greatest(coalesce(u.fetched_at, 0), coalesce(k.fetched_at, 0)) AS fetched_at

@@ -27,7 +27,12 @@ const WATCHDOG_MS = 60_000 // no bytes (keep-alives included) for this long -> r
 const FEED_DEBOUNCE_MS = 500
 const RECONCILE_MS = 5 * 60_000 // refetch every listed story and re-check comment trees
 const MAXITEM_POLL_MS = 5_000
-const SLOW_RETRY_MS = 60_000 // a new item that keeps failing
+const SLOW_RETRY_MS = 60_000 // a new or recent item that keeps failing
+// HN lets a comment be edited or deleted for two hours, and its update notices are not replayed. After
+// time away, everything posted since three hours before we lost touch is fetched again.
+const EDIT_WINDOW_MS = 3 * 3_600_000
+const MAX_REFRESH = 40_000
+const ALIVE_MS = 60_000 // how often "still connected" is written down for the next start
 const START_LOOKBACK = 3_000 // on a fresh database, start scanning this many ids behind maxitem
 const MAX_CATCHUP = 100_000 // after downtime, scan at most this many ids
 const HISTORY_DAYS = Number(process.env.HN_HISTORY_DAYS || 0) // 0 = keep forever
@@ -64,6 +69,7 @@ let scanned = 0 // highest id handed to the queue by the maxitem scan
 // (meta 'scanned') stays just below the oldest of them, so a restart fetches whatever was still waiting.
 const pending = new Set()
 let bookmark = 0
+const mustRefresh = new Set() // stored items being fetched again after time away
 let itemCount = 0
 let localMax = 0
 let lastChangeAt = 0
@@ -133,8 +139,8 @@ async function fetchOne({ id, crawl, p }) {
     const n = (nullRetries.get(id) ?? 0) + 1
     nullRetries.set(id, n)
     if (n <= 3) setTimeout(() => enqueue(id, p, crawl), 2000 * n)
-    else if (pending.has(id)) {
-      // A new item is never dropped: keep trying, slowly.
+    else if (pending.has(id) || mustRefresh.has(id)) {
+      // A new or recently missed item is never dropped: keep trying, slowly.
       if (n === 4) log('item keeps failing, retrying every minute', id, e.message)
       setTimeout(() => enqueue(id, p, crawl), SLOW_RETRY_MS)
     } else log('give up on item', id, e.message)
@@ -168,7 +174,7 @@ async function flush() {
         await saveBookmark()
       } catch (e) {
         log('flush failed', e)
-        for (const { id } of batch) if (pending.has(id)) setTimeout(() => enqueue(id, 1), SLOW_RETRY_MS)
+        for (const { id } of batch) if (pending.has(id) || mustRefresh.has(id)) setTimeout(() => enqueue(id, 1), SLOW_RETRY_MS)
       }
     }
   } finally {
@@ -288,7 +294,10 @@ async function applyBatchLocked(batch) {
       const n = (nullRetries.get(id) ?? 0) + 1
       nullRetries.set(id, n)
       if (n <= 3 && id > remoteMax - 200) setTimeout(() => enqueue(id, 1), 3000)
-      else pending.delete(id) // HN has nothing under this id; do not hold the bookmark for it
+      else {
+        pending.delete(id) // HN has nothing under this id; do not hold the bookmark for it
+        mustRefresh.delete(id)
+      }
       continue
     }
     nullRetries.delete(id)
@@ -324,7 +333,10 @@ async function applyBatchLocked(batch) {
     for (const w of fullRows) if (w.id > localMax) localMax = w.id
   }
   if (volatileRows.length) await updateVolatile(volatileRows)
-  for (const id of fetched.keys()) pending.delete(id) // stored
+  for (const id of fetched.keys()) {
+    pending.delete(id) // stored
+    mustRefresh.delete(id)
+  }
   if (changeRows.length) {
     await run(
       `INSERT INTO hist.changes (ts,kind,id,field,old_value,new_value) VALUES ${placeholders(changeRows.length, 6)}`,
@@ -504,6 +516,32 @@ async function reconcile(reason) {
   for (const id of allListedIds()) enqueue(id, reason === 'reconnect' ? 0 : 2, true)
 }
 
+async function refreshSince(lostAt) {
+  const rows = await wall('SELECT id FROM items WHERE time > $from ORDER BY id DESC LIMIT $limit', {
+    from: Math.floor((lostAt - EDIT_WINDOW_MS) / 1000),
+    limit: MAX_REFRESH,
+  })
+  log(`re-fetching ${rows.length} recent items`)
+  for (const { id } of rows) {
+    mustRefresh.add(id)
+    enqueue(id, 2)
+  }
+}
+
+// All the streams drop and return together, so their reconnects are handled once.
+let lostAt = Infinity
+let reconnectTimer = null
+function reconnected(since) {
+  lostAt = Math.min(lostAt, since)
+  clearTimeout(reconnectTimer)
+  reconnectTimer = setTimeout(() => {
+    const since = lostAt
+    lostAt = Infinity
+    reconcile('reconnect')
+    refreshSince(since).catch((e) => log('refresh failed', e.message))
+  }, 5000)
+}
+
 // ---------------------------------------------------------------- streams
 
 function startStream(name, path, onData) {
@@ -520,12 +558,13 @@ function startStream(name, path, onData) {
         })
         if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`)
         s.connected = true
+        const before = s.lastSeen
         s.lastSeen = now()
-        const reconnected = s.everConnected
+        const again = s.everConnected
         s.everConnected = true
-        if (reconnected) {
+        if (again) {
           log(`stream ${name} reconnected`)
-          reconcile('reconnect')
+          reconnected(before)
         }
         const reader = res.body.getReader()
         const dec = new TextDecoder()
@@ -721,6 +760,14 @@ export async function start() {
       feeds[r.feed] = JSON.parse(r.ids)
     } catch {}
   }
+
+  // Before anything overwrites it: when the previous run was last in touch with HN.
+  const aliveAt = Number(await meta.get('alive_at')) || now()
+  refreshSince(aliveAt).catch((e) => log('refresh failed', e.message))
+  setInterval(() => {
+    const s = streams.get('updates')
+    if (s?.connected) meta.set('alive_at', s.lastSeen).catch(() => {})
+  }, ALIVE_MS)
 
   for (const feed of Object.keys(FEEDS)) startStream(`feed:${feed}`, FEEDS[feed], () => signalFeed(feed))
   startStream('updates', 'updates', onUpdates)

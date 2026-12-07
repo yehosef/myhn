@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.12.2 — 2026-12-08
+- The reader answers only this computer: other devices on the network can no longer open it
+  (set `HN_HOST` to change), and web pages that disguise themselves as it are turned away.
+- Summaries: Claude may fetch from the article's own website only, links to this computer or the home
+  network are refused, and there is a spending cap per summary, per queue and per day.
+- Replies under flagged comments show again, under a "[flagged]" line, and are counted.
+- Edits and deletions made while the reader was off or offline are picked up when it returns.
+  Deploy target: local pm2 app `hn-reader` on port 9001 (needs `bun run build` and `pm2 restart hn-reader`).
+
 ## 0.12.1 — 2026-12-07
 - Restarting the reader while it is still catching up no longer skips new stories and comments. A new
   item that keeps failing to download is retried every minute instead of being dropped.
