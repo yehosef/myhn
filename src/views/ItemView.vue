@@ -1,7 +1,7 @@
 <script setup>
-import { ref, provide, onUnmounted, watch } from 'vue'
+import { ref, computed, provide, onUnmounted, watch } from 'vue'
 import { fetchItem, domain, timeAgo } from '../api.js'
-import { live, onBatch } from '../live.js'
+import { live, onBatch, isUnseen } from '../live.js'
 import Comment from '../components/Comment.vue'
 import HistoryChart from '../components/HistoryChart.vue'
 import ListToggle from '../components/ListToggle.vue'
@@ -23,6 +23,10 @@ const idsOf = (node, set = new Set()) => {
   }
   return set
 }
+
+// Comments posted since the seen mark.
+const countNew = (n) => n.children.reduce((a, c) => a + (c.by && isUnseen(c.time) ? 1 : 0) + countNew(c), 0)
+const newCount = computed(() => (item.value && live.seenAt && item.value.time <= live.seenAt ? countNew(item.value) : 0))
 
 let known = null
 async function load({ highlight = false } = {}) {
@@ -91,7 +95,7 @@ onUnmounted(() => {
       <ListToggle v-if="item.by" :store="follows" kind="user" :value="item.by" off="Follow" on="Following" tip="Show stories in Following from" />
       <ListToggle v-if="item.by" :store="mutes" kind="user" :value="item.by" off="Mute" on="Muted" tip="Hide stories from" />
       {{ timeAgo(item.time) }}
-      <template v-if="item.descendants != null">| {{ item.descendants }} comments</template>
+      <template v-if="item.descendants != null">| {{ item.descendants }} comments<span v-if="newCount" class="new-count"> ({{ newCount }} new)</span></template>
     </div>
     <Summary v-if="item.url" :id="item.id" />
     <div v-if="item.text" class="text" v-html="item.text"></div>

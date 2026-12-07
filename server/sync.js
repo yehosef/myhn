@@ -62,6 +62,10 @@ let scanned = 0 // highest id handed to the queue by the maxitem scan
 let itemCount = 0
 let localMax = 0
 let lastChangeAt = 0
+// HN publishes its "updates" list on a roughly steady beat; the header draws a countdown from these.
+let lastUpdateAt = 0
+let updateGaps = []
+const updateInterval = () => (updateGaps.length ? [...updateGaps].sort((a, b) => a - b)[updateGaps.length >> 1] : 31_000)
 
 // ---------------------------------------------------------------- queue
 
@@ -558,6 +562,10 @@ function handleBlock(name, block, onData, s) {
 }
 
 async function onUpdates(msg) {
+  const gap = now() - lastUpdateAt
+  if (gap > 10_000 && gap < 90_000) updateGaps = [...updateGaps.slice(-8), gap]
+  lastUpdateAt = now()
+  hub.send('status', getStatus())
   let items = []
   let profiles = []
   if (msg.path === '/') {
@@ -617,6 +625,8 @@ export function getStatus() {
     items: itemCount,
     clients: hub.size(),
     lastChangeAt,
+    lastUpdateAt,
+    updateInterval: updateInterval(),
     lastStreamAt,
     startedAt,
     now: now(),

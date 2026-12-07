@@ -11,6 +11,7 @@ export const live = reactive({
   sizeByScore: localStorage.getItem(SIZE_KEY) === '1', // headline size follows the score (off unless switched on)
   trendColors: localStorage.getItem(TREND_KEY) === '1', // headline color follows the list trend (off unless switched on)
   minPoints: Math.max(0, Number(localStorage.getItem(MIN_KEY)) || 0), // story lists hide stories below this
+  seenAt: null, // unix seconds: stories and comments older than this are "seen"; 0 = never marked
   connected: false, // browser <-> local server
   status: null, // last status event from the server (HN <-> server)
   statusAt: 0,
@@ -38,6 +39,22 @@ export function setAuto(on) {
   localStorage.setItem(AUTO_KEY, on ? '1' : '0')
 }
 
+// Marks everything up to now as seen (or restores `at`). Resolves to { at, prev }.
+export async function setSeen(at) {
+  const res = await fetch('/api/seen', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(at == null ? {} : { at }),
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(data.error || `Server error ${res.status}`)
+  live.seenAt = data.at
+  return data
+}
+
+export const isSeen = (time) => !!live.seenAt && time <= live.seenAt
+export const isUnseen = (time) => !!live.seenAt && time > live.seenAt
+
 const batchFns = new Set()
 const feedFns = new Set()
 export const onBatch = (fn) => (batchFns.add(fn), () => batchFns.delete(fn))
@@ -59,6 +76,9 @@ export function startLive() {
   es.addEventListener('status', (e) => {
     live.status = JSON.parse(e.data)
     live.statusAt = Date.now()
+  })
+  es.addEventListener('seen', (e) => {
+    live.seenAt = JSON.parse(e.data).at
   })
   es.addEventListener('batch', (e) => {
     const b = JSON.parse(e.data)

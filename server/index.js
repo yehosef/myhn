@@ -7,6 +7,7 @@ import { hub } from './hub.js'
 import { summaryState, startSummary } from './summary.js'
 import { listFollows, addFollow, removeFollow, followsPage, parseTarget } from './follows.js'
 import { listMutes, addMute, removeMute, mutedFilter } from './mutes.js'
+import { getSeen, setSeen, withNewComments } from './seen.js'
 import { start, getStatus, getItemNow, ensureItems, fetchUserNow, enqueue, FEEDS, RANK_HISTORY_FEEDS } from './sync.js'
 
 const PORT = Number(process.env.PORT || 9001)
@@ -114,6 +115,7 @@ async function feedPage(feed, page, sort = 'rank', min = 0, count = 1) {
     const part = rows.slice(i * PAGE_SIZE, (i + 1) * PAGE_SIZE)
     chunks.push({ ids: part.map((r) => r.id), stories: part.filter(live).map(make) })
   }
+  await withNewComments(chunks.flatMap((c) => c.stories))
   return { feed, pageSize: PAGE_SIZE, sort, total, updatedAt: row.updated_at, pages: pagesOf(page, chunks) }
 }
 
@@ -125,6 +127,7 @@ async function followsFeed(page, sort, min, count = 1) {
     const part = rows.slice(i * PAGE_SIZE, (i + 1) * PAGE_SIZE)
     chunks.push({ ids: part.map((r) => r.id), stories: part.map((r) => ({ ...pub(r), why: { kind: r.why_kind, value: r.why_value } })) })
   }
+  await withNewComments(chunks.flatMap((c) => c.stories))
   return { feed: 'follows', pageSize: PAGE_SIZE, sort, total, updatedAt: Date.now(), pages: pagesOf(page, chunks) }
 }
 
@@ -238,6 +241,7 @@ async function userPage(id) {
     .map((i) => byId.get(i))
     .filter((r) => r && r.type === 'story' && r.title && !r.dead && !r.deleted) // HN serves bare stubs for removed stories
     .map(pub)
+  await withNewComments(stories)
   return { id: u.id, created: u.created, karma: u.karma, about: u.about, submittedCount: submitted.length, stories }
 }
 
@@ -282,7 +286,7 @@ async function api(req, url, server) {
   let m
   if (p === '/api/events') {
     server.timeout(req, 0)
-    return hub.sse([['status', getStatus()]])
+    return hub.sse([['status', getStatus()], ['seen', await getSeen()]])
   }
   if (p === '/api/status') return json(getStatus())
   if (p === '/api/stats') {
@@ -300,6 +304,13 @@ async function api(req, url, server) {
         { limit },
       ),
     )
+  }
+  if (p === '/api/seen') {
+    if (req.method === 'GET') return json(await getSeen())
+    if (req.method !== 'POST') return json({ error: 'method not allowed' }, 405)
+    if (!localOnly(req, server)) return json({ error: 'This can only be changed from the computer running the reader' }, 403)
+    const body = await req.json().catch(() => ({}))
+    return json(await setSeen(body.at))
   }
   if (p === '/api/follows') return listApi(req, server, { list: listFollows, add: addFollow, remove: removeFollow })
   if (p === '/api/mutes') return listApi(req, server, { list: listMutes, add: addMute, remove: removeMute })

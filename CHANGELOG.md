@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.8.0 — 2026-12-07
+- "Mark all as seen" button in the header, with a 10-second Undo. Stories and comments posted before
+  the mark are dimmed; newer comments get an orange bar. Older stories show how many comments are new,
+  for example "318 comments (15 new)". The mark is stored on the server.
+- The status indicator is a green or red circle. A ring around it fills until the next Hacker News
+  update is due (about every 31 seconds). Hover it for the state and details.
+- Live updates, Size by points and Trend colors moved into a gear menu.
+- Page markers in the endless scroll are a plain large number.
+- "mute user" / "mute site" links are gone from story rows. Mute a user from their page, or a user or
+  site from a story page.
+- Narrow screens: the list links sit on their own row.
+  Deploy target: local pm2 app `hn-reader` on port 9001 (needs `bun run build` and `pm2 restart hn-reader`).
+
 ## 0.7.1 — 2026-12-02
 - History chart: points and comments now share one panel, with points on the left axis and comments on
   the right (axis labels in the line's color). The comments axis is stretched so the two lines do not

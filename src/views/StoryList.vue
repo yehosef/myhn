@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, watch, nextTick, onMounted, onUnmounted, onActivated, onDeactivated } from 'vue'
 import { fetchFeed, FEEDS, PAGE_SIZE, SORTS, defaultSort, sortsFor, domain, timeAgo } from '../api.js'
-import { live, onBatch, onFeed, setMinPoints } from '../live.js'
+import { live, onBatch, onFeed, setMinPoints, isSeen } from '../live.js'
 import { titleSize } from '../size.js'
 import { trendColor } from '../trend.js'
 import ListManager from '../components/ListManager.vue'
@@ -153,13 +153,11 @@ watch(
   },
 )
 
-async function mute(kind, value) {
-  try {
-    await mutes.add(value)
-  } catch (e) {
-    error.value = e.message
-  }
-}
+// A new seen mark changes the new-comment counts. The first value only arrives with the connection.
+watch(
+  () => live.seenAt,
+  (at, old) => old !== null && refresh(),
+)
 // Switching on applies whatever piled up while it was off.
 watch(
   () => live.auto,
@@ -188,6 +186,8 @@ const offBatch = onBatch((b) => {
     if (live.auto) {
       if (scoreChanged) flashStory(s.id)
       if (it.score != null) s.score = it.score
+      // Comments that arrive while the page is open are newer than the mark.
+      if (countChanged && isSeen(s.time) && it.descendants > s.descendants) s.newComments = (s.newComments ?? 0) + it.descendants - s.descendants
       if (it.descendants != null) s.descendants = it.descendants
       if (it.title) s.title = it.title
     } else if (scoreChanged || countChanged) changed = true
@@ -248,9 +248,9 @@ onUnmounted(() => {
 
   <template v-else>
     <section v-for="pg in pages" :key="pg.page" class="page-block">
-      <div class="page-gutter"><span class="page-label"><span class="word">Page </span>{{ pg.page }}</span></div>
+      <div class="page-gutter"><span class="page-label" :title="`Page ${pg.page}`">{{ pg.page }}</span></div>
       <TransitionGroup tag="ol" name="flip" class="stories">
-        <li v-for="(s, i) in pg.stories" :key="s.id" class="story" :class="{ flash: flash[s.id] }">
+        <li v-for="(s, i) in pg.stories" :key="s.id" class="story" :class="{ flash: flash[s.id], seen: isSeen(s.time) }">
           <span v-if="feed !== 'follows'" class="rank" :title="rankTitle(s)">{{ (pg.page - 1) * PAGE_SIZE + i + 1 }}.</span>
           <div class="body">
             <div class="title" :style="titleStyle(s)">
@@ -266,12 +266,8 @@ onUnmounted(() => {
               {{ timeAgo(s.time) }}
               <span v-if="s.why" class="why">via {{ s.why.kind === 'user' ? 'following' : 'site' }} {{ s.why.value }}</span>
               <template v-if="s.type !== 'job'">
-                | <RouterLink :to="`/item/${s.id}`">{{ s.descendants ? `${s.descendants} comments` : 'discuss' }}</RouterLink>
+                | <RouterLink :to="`/item/${s.id}`">{{ s.descendants ? `${s.descendants} comments` : 'discuss' }}<span v-if="s.newComments" class="new-count"> ({{ s.newComments }} new)</span></RouterLink>
               </template>
-              <span class="row-actions">
-                <a v-if="s.by" href="#" title="Hide this user's stories from every list" @click.prevent="mute('user', s.by)">mute user</a>
-                <a v-if="domain(s.url)" href="#" title="Hide this site's stories from every list" @click.prevent="mute('domain', domain(s.url))">mute site</a>
-              </span>
             </div>
           </div>
         </li>

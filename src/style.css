@@ -32,12 +32,11 @@ main { max-width: 900px; margin: 0 auto; padding: 12px 16px 48px; }
 
 /* endless scroll: one block per page, with a "Page N" label that stays at the top until the next page arrives */
 .page-block { display: flex; gap: 6px; }
-.page-gutter { flex: none; width: 3.9em; }
+.page-gutter { flex: none; width: 2.6em; }
 .page-label {
-  position: sticky; top: 42px; display: inline-block; margin-top: 6px; padding: 0 7px; white-space: nowrap;
-  font-size: 11px; color: #a34400; background: #fff; border: 1px solid #e3e3d8; border-radius: 9px;
+  position: sticky; top: 42px; display: block; text-align: center;
+  font-size: 24px; font-weight: bold; line-height: 1.2; color: #bcbca6;
 }
-@media (max-width: 560px) { .page-gutter { width: 2.4em; } .page-label .word { display: none; } }
 .sentinel { text-align: center; color: var(--muted); font-size: 12px; padding: 24px 0 8px; min-height: 40px; }
 
 .stories { list-style: none; padding: 0; margin: 0; position: relative; flex: 1; min-width: 0; }
@@ -80,13 +79,33 @@ main { max-width: 900px; margin: 0 auto; padding: 12px 16px 48px; }
 .switch input:checked + .track::after { transform: translateX(14px); }
 .switch input:focus-visible + .track { outline: 2px solid #fff; outline-offset: 2px; }
 
-/* live indicator */
-.live { position: relative; display: flex; align-items: center; gap: 8px; font-size: 12px; color: #000; flex-wrap: wrap; justify-content: flex-end; }
-.live .dot { width: 10px; height: 10px; border-radius: 50%; background: #888; border: 1.5px solid #fff; flex: none; }
-.live.ok .dot { background: #1a9c3f; }
-.live.syncing .dot { background: #f5b800; animation: blink 1s infinite; }
-.live.bad .dot { background: #d22; }
-@keyframes blink { 50% { opacity: 0.35; } }
+/* live indicator: green or red circle, with a ring that fills until the next HN update is due */
+.live { position: relative; display: flex; }
+.status-dot { display: block; transform: rotate(-90deg); } /* the ring starts at 12 o'clock */
+.status-dot .ring-bg { fill: none; stroke: #fff; stroke-width: 3; }
+.status-dot .ring-fill { fill: none; stroke: #000; stroke-width: 2; stroke-dasharray: 100; stroke-dashoffset: 100; animation: ring-fill linear forwards; }
+@keyframes ring-fill { to { stroke-dashoffset: 0; } }
+.status-dot .core { fill: #d22; }
+.live.ok .core { fill: #1a9c3f; }
+
+/* gear menu */
+.settings { position: relative; display: flex; }
+.gear { display: flex; padding: 0; border: 0; background: none; cursor: pointer; color: #000; }
+.gear[aria-expanded='true'] { color: #fff; }
+.menu {
+  position: absolute; top: 100%; right: 0; margin-top: 8px; z-index: 5; display: flex; flex-direction: column; gap: 10px;
+  padding: 10px 14px; white-space: nowrap; background: #fff; border: 1px solid #e3e3d8; border-radius: 6px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+}
+
+/* seen mark */
+.seen-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.seen-actions button { font: inherit; font-size: 12px; line-height: 15px; padding: 0 10px; cursor: pointer; border-radius: 10px; border: 1px solid #fff; background: transparent; color: #000; white-space: nowrap; }
+.seen-actions button:hover { background: #fff; }
+.seen-error { font-size: 12px; color: #fff; }
+.story.seen .title, .recent li.seen > a { opacity: 0.45; }
+.new-count { color: #c2410c; font-weight: bold; }
+.comment > .self.seen { opacity: 0.5; }
+.comment > .self.unseen { border-left: 3px solid var(--accent); padding-left: 8px; background: #fffaf2; }
 
 .story.flash { animation: flash 1.5s ease-out; }
 @keyframes flash { 0% { background: #ffe9b8; } 100% { background: transparent; } }
@@ -147,7 +166,7 @@ main { max-width: 900px; margin: 0 auto; padding: 12px 16px 48px; }
 .link:disabled { opacity: 0.5; cursor: default; }
 
 /* indicator details, shown on hover or keyboard focus */
-.live { cursor: default; outline: none; }
+.live { cursor: default; outline: none; font-size: 12px; }
 .live .pop {
   display: none; position: absolute; top: 100%; right: 0; margin-top: 6px; z-index: 5;
   background: rgba(34, 34, 34, 0.95); color: #fff; font-size: 11px; line-height: 1.6; padding: 8px 11px; border-radius: 4px; white-space: nowrap;
@@ -183,11 +202,6 @@ main { max-width: 900px; margin: 0 auto; padding: 12px 16px 48px; }
 /* min points, mute links, muted page */
 .minpoints { margin-left: auto; display: flex; align-items: center; gap: 6px; }
 .minpoints input { width: 64px; padding: 1px 4px; font: inherit; border: 1px solid #ccc; border-radius: 3px; background: #fff; }
-.story .row-actions { margin-left: 8px; opacity: 0; transition: opacity 0.15s; }
-.story .row-actions a { margin-left: 8px; color: var(--muted); }
-.story .row-actions a:hover { color: #d22; text-decoration: underline; }
-.story:hover .row-actions, .story:focus-within .row-actions { opacity: 1; }
-@media (hover: none) { .story .row-actions { opacity: 1; } }
 .page-title { font-size: 18px; font-weight: normal; margin: 8px 0 4px; }
 .topbar nav a.quiet { opacity: 0.7; }
 
@@ -204,3 +218,10 @@ main { max-width: 900px; margin: 0 auto; padding: 12px 16px 48px; }
 .pan-thumb { position: absolute; top: 0; bottom: 0; background: var(--accent); border-radius: 3px; opacity: 0.7; }
 .history .axis-points { fill: #c2410c; }
 .history .axis-comments { fill: #23767a; }
+
+/* narrow screens: the list links get their own scrollable row under the buttons */
+@media (max-width: 760px) {
+  .topbar { flex-wrap: wrap; gap: 6px 12px; padding: 7px 12px; }
+  .topbar nav { order: 1; flex: 1 0 100%; flex-wrap: nowrap; gap: 10px; font-size: 13px; overflow-x: auto; scrollbar-width: none; }
+  .page-label { top: 66px; }
+}

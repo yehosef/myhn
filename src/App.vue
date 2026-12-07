@@ -1,17 +1,17 @@
 <script setup>
-import { computed } from 'vue'
-import { FEEDS, agoSeconds } from './api.js'
-import { live, setAuto, setSizeByScore, setTrendColors } from './live.js'
+import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
+import { FEEDS, agoSeconds, timeAgo } from './api.js'
+import { live, setAuto, setSizeByScore, setTrendColors, setSeen } from './live.js'
 
-// Header shows only the state; the details appear when hovering it.
+// Header shows only a colored circle; the state and details appear when hovering it.
 const indicator = computed(() => {
   const s = live.status
   if (!live.connected) return { cls: 'bad', label: 'Disconnected from server' }
-  if (!s) return { cls: 'syncing', label: 'Connecting…' }
+  if (!s) return { cls: 'bad', label: 'Connecting…' }
   if (live.now - live.statusAt > 10_000) return { cls: 'bad', label: 'Server not responding' }
   if (s.state === 'live') return { cls: 'ok', label: 'Up to date' }
-  if (s.state === 'syncing') return { cls: 'syncing', label: `Syncing · ${(s.backlog.high + s.backlog.normal).toLocaleString()} queued` }
-  if (s.state === 'connecting') return { cls: 'syncing', label: 'Connecting to HN…' }
+  if (s.state === 'syncing') return { cls: 'ok', label: `Syncing · ${(s.backlog.high + s.backlog.normal).toLocaleString()} queued` }
+  if (s.state === 'connecting') return { cls: 'bad', label: 'Connecting to HN…' }
   return { cls: 'bad', label: 'HN stream down, reconnecting…' }
 })
 
@@ -27,6 +27,51 @@ const details = computed(() => {
   lines.push(`${s.clients} browser${s.clients === 1 ? '' : 's'} connected`)
   return lines
 })
+
+// Ring around the circle: fills over the time HN usually takes between two updates. It is a CSS
+// animation restarted on each update, started part way in when the page opens between two of them.
+const ring = ref(null)
+watch(
+  () => live.status?.lastUpdateAt,
+  (at) => {
+    const s = live.status
+    ring.value = at ? { key: at, duration: s.updateInterval / 1000, delay: -(s.now - at) / 1000 } : null
+  },
+  { immediate: true },
+)
+
+// Gear menu with the display switches.
+const menu = ref(false)
+const menuEl = ref(null)
+const closeOutside = (e) => !menuEl.value?.contains(e.target) && (menu.value = false)
+const closeEscape = (e) => e.key === 'Escape' && (menu.value = false)
+onMounted(() => {
+  document.addEventListener('pointerdown', closeOutside)
+  document.addEventListener('keydown', closeEscape)
+})
+onUnmounted(() => {
+  document.removeEventListener('pointerdown', closeOutside)
+  document.removeEventListener('keydown', closeEscape)
+})
+
+// "Mark all as seen", with a short chance to take it back.
+const undo = ref(null) // the mark that was replaced
+const seenError = ref('')
+let undoTimer = null
+async function markSeen(at) {
+  seenError.value = ''
+  clearTimeout(undoTimer)
+  try {
+    const r = await setSeen(at)
+    undo.value = at == null ? r.prev : null
+    undoTimer = setTimeout(() => (undo.value = null), 10_000)
+  } catch (e) {
+    seenError.value = e.message
+  }
+}
+const seenTip = computed(() =>
+  live.seenAt ? `Marked ${timeAgo(live.seenAt)}. Anything posted before that is dimmed.` : 'Dim every story and comment posted up to now',
+)
 </script>
 
 <template>
@@ -36,26 +81,53 @@ const details = computed(() => {
       <RouterLink v-for="(f, key) in FEEDS" :key="key" :to="`/${key}`">{{ f.title }}</RouterLink>
       <RouterLink to="/muted" class="quiet" title="Users and sites hidden from the lists">Muted</RouterLink>
     </nav>
+    <div class="seen-actions">
+      <button class="mark-seen" :title="seenTip" @click="markSeen()">Mark all as seen</button>
+      <button v-if="undo !== null" class="undo" @click="markSeen(undo)">Undo</button>
+      <span v-if="seenError" class="seen-error" :title="seenError">Failed</span>
+    </div>
     <div class="right">
-      <label class="switch" title="On: scores change in place and stories move to their new rank as it happens. Off: the page stays put and offers a refresh.">
-        <input type="checkbox" :checked="live.auto" @change="setAuto($event.target.checked)" />
-        <span class="track"></span>
-        <span class="switch-label">Live updates</span>
-      </label>
-      <label class="switch" title="Headline size grows with the score on a log scale: 10 points or fewer is normal size, 500 points or more is the largest.">
-        <input type="checkbox" :checked="live.sizeByScore" @change="setSizeByScore($event.target.checked)" />
-        <span class="track"></span>
-        <span class="switch-label">Size by points</span>
-      </label>
-      <label class="switch" title="Headline color shows momentum: red when a story is climbing its list, blue when it is sliding, black when steady, compared with about 45 minutes ago. Not used on New and Jobs.">
-        <input type="checkbox" :checked="live.trendColors" @change="setTrendColors($event.target.checked)" />
-        <span class="track"></span>
-        <span class="switch-label">Trend colors</span>
-      </label>
-      <div class="live" :class="indicator.cls" tabindex="0">
-        <span class="dot"></span>
-        <span class="label">{{ indicator.label }}</span>
-        <div v-if="details.length" class="pop">
+      <div ref="menuEl" class="settings">
+        <button class="gear" :aria-expanded="menu" aria-label="Display settings" title="Display settings" @click="menu = !menu">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+            <path fill="currentColor" d="M19.4 13a7.8 7.8 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.6 7.6 0 0 0-1.7-1L15 3.2h-4l-.4 2.7a7.6 7.6 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.8 7.8 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.6 7.6 0 0 0 1.7 1l.4 2.7h4l.4-2.7a7.6 7.6 0 0 0 1.7-1l2.5 1 2-3.5ZM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Z" />
+          </svg>
+        </button>
+        <div v-show="menu" class="menu">
+          <label class="switch" title="On: scores change in place and stories move to their new rank as it happens. Off: the page stays put and offers a refresh.">
+            <input type="checkbox" :checked="live.auto" @change="setAuto($event.target.checked)" />
+            <span class="track"></span>
+            <span class="switch-label">Live updates</span>
+          </label>
+          <label class="switch" title="Headline size grows with the score on a log scale: 10 points or fewer is normal size, 500 points or more is the largest.">
+            <input type="checkbox" :checked="live.sizeByScore" @change="setSizeByScore($event.target.checked)" />
+            <span class="track"></span>
+            <span class="switch-label">Size by points</span>
+          </label>
+          <label class="switch" title="Headline color shows momentum: red when a story is climbing its list, blue when it is sliding, black when steady, compared with about 45 minutes ago. Not used on New and Jobs.">
+            <input type="checkbox" :checked="live.trendColors" @change="setTrendColors($event.target.checked)" />
+            <span class="track"></span>
+            <span class="switch-label">Trend colors</span>
+          </label>
+        </div>
+      </div>
+      <div class="live" :class="indicator.cls" tabindex="0" role="status" :aria-label="indicator.label">
+        <svg class="status-dot" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+          <circle class="ring-bg" cx="10" cy="10" r="8" />
+          <circle
+            v-if="ring && indicator.cls === 'ok'"
+            :key="ring.key"
+            class="ring-fill"
+            cx="10"
+            cy="10"
+            r="8"
+            pathLength="100"
+            :style="{ animationDuration: `${ring.duration}s`, animationDelay: `${ring.delay}s` }"
+          />
+          <circle class="core" cx="10" cy="10" r="5.5" />
+        </svg>
+        <div class="pop">
+          <div>{{ indicator.label }}</div>
           <div v-for="l in details" :key="l">{{ l }}</div>
         </div>
       </div>
