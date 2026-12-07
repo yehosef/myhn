@@ -5,6 +5,8 @@ import { live, onBatch, onFeed, setMinPoints, isSeen, isUnseen } from '../live.j
 import { titleSize } from '../size.js'
 import { trendColor } from '../trend.js'
 import ListManager from '../components/ListManager.vue'
+import Sparkline from '../components/Sparkline.vue'
+import { sparks, loadSparks } from '../spark.js'
 import { follows, mutes } from '../follows.js'
 
 const props = defineProps({ feed: String, sort: String })
@@ -32,6 +34,11 @@ const maxPage = computed(() => Math.max(1, Math.ceil(total.value / PAGE_SIZE)))
 const hasMore = computed(() => pages.value.length < maxPage.value)
 const allStories = computed(() => pages.value.flatMap((p) => p.stories))
 const hasStories = computed(() => allStories.value.length > 0)
+// Ask for history lines whenever the rows change; recently fetched ones are skipped.
+watch(
+  () => (live.sparklines && props.feed !== 'jobs' ? pages.value : null),
+  (shown) => shown && loadSparks(allStories.value.map((s) => s.id)),
+)
 
 // Optional looks, each behind its own switch in the header.
 function titleStyle(s) {
@@ -260,13 +267,16 @@ onUnmounted(() => {
             </div>
             <div class="meta">
               <template v-if="s.type !== 'job'">
-                {{ s.score }} points by
+                {{ s.score }} points
+                <Sparkline v-if="live.sparklines" :data="sparks[s.id]?.score" :current="s.score" kind="points" />
+                by
                 <RouterLink :to="`/user/${s.by}`">{{ s.by }}</RouterLink>
               </template>
               {{ timeAgo(s.time) }}
               <span v-if="s.why" class="why">via {{ s.why.kind === 'user' ? 'following' : 'site' }} {{ s.why.value }}</span>
               <template v-if="s.type !== 'job'">
                 | <RouterLink :to="`/item/${s.id}`">{{ s.descendants ? `${s.descendants} comments` : 'discuss' }}<span v-if="s.newComments" class="new-count"> ({{ s.newComments }} new)</span></RouterLink>
+                <Sparkline v-if="live.sparklines && s.descendants" :data="sparks[s.id]?.comments" :current="s.descendants" kind="comments" />
               </template>
             </div>
           </div>

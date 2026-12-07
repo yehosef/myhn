@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.0 — 2026-12-07
+- Story lists show a small line next to the points (orange) and the comment count (teal): growth from
+  posting until now (left out when too little of that time was recorded). Switch them off with "Sparklines" in the gear menu.
+  Deploy target: local pm2 app `hn-reader` on port 9001 (needs `bun run build` and `pm2 restart hn-reader`).
+
 ## 0.9.0 — 2026-12-07
 - Up and down arrows in the header jump to the previous or next new story or comment on the page.
 - Story pages have an "Only new comments" switch: older threads fold into one line, and older comments

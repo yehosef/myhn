@@ -8,6 +8,7 @@ import { summaryState, startSummary } from './summary.js'
 import { listFollows, addFollow, removeFollow, followsPage, parseTarget } from './follows.js'
 import { listMutes, addMute, removeMute, mutedFilter } from './mutes.js'
 import { getSeen, setSeen, withNewComments } from './seen.js'
+import { sparks, MAX_IDS } from './spark.js'
 import { start, getStatus, getItemNow, ensureItems, fetchUserNow, enqueue, FEEDS, RANK_HISTORY_FEEDS } from './sync.js'
 
 const PORT = Number(process.env.PORT || 9001)
@@ -311,6 +312,10 @@ async function api(req, url, server) {
     if (!localOnly(req, server)) return json({ error: 'This can only be changed from the computer running the reader' }, 403)
     const body = await req.json().catch(() => ({}))
     return json(await setSeen(body.at))
+  }
+  if (p === '/api/spark') {
+    const ids = (url.searchParams.get('ids') ?? '').split(',').map(Number).filter((n) => Number.isInteger(n) && n > 0 && n < 2 ** 31)
+    return json(await sparks(ids.slice(0, MAX_IDS)))
   }
   if (p === '/api/follows') return listApi(req, server, { list: listFollows, add: addFollow, remove: removeFollow })
   if (p === '/api/mutes') return listApi(req, server, { list: listMutes, add: addMute, remove: removeMute })

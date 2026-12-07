@@ -2,7 +2,7 @@
 import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
 import { FEEDS, agoSeconds, timeAgo } from './api.js'
 import { jump } from './jump.js'
-import { live, setAuto, setSizeByScore, setTrendColors, setSeen } from './live.js'
+import { live, setAuto, setSizeByScore, setTrendColors, setSparklines, setSeen } from './live.js'
 
 // Header shows only a colored circle; the state and details appear when hovering it.
 const indicator = computed(() => {
@@ -115,6 +115,11 @@ const seenTip = computed(() =>
             <input type="checkbox" :checked="live.trendColors" @change="setTrendColors($event.target.checked)" />
             <span class="track"></span>
             <span class="switch-label">Trend colors</span>
+          </label>
+          <label class="switch" title="Tiny lines next to points and comments: growth from posting until now.">
+            <input type="checkbox" :checked="live.sparklines" @change="setSparklines($event.target.checked)" />
+            <span class="track"></span>
+            <span class="switch-label">Sparklines</span>
           </label>
         </div>
       </div>
