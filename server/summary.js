@@ -38,6 +38,7 @@ async function runClaude(item) {
       '--allowedTools', 'WebFetch', 'WebSearch',
       '--model', MODEL,
       '--no-session-persistence',
+      '--safe-mode', // leaves out personal instructions, hooks, skills and plugins
       '--strict-mcp-config',
       '--max-turns', '8',
     ],

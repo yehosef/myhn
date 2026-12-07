@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.1 — 2026-12-07
+- Article summaries no longer load the machine owner's personal Claude Code setup (instructions,
+  hooks, skills, plugins): the summarizer now runs `claude` with `--safe-mode`.
+  Deploy target: local pm2 app `hn-reader` on port 9001 (needs `pm2 restart hn-reader`).
+
 ## 0.8.0 — 2026-12-07
 - "Mark all as seen" button in the header, with a 10-second Undo. Stories and comments posted before
   the mark are dimmed; newer comments get an orange bar. Older stories show how many comments are new,
