@@ -7,6 +7,7 @@ import { trendColor } from '../trend.js'
 import ListManager from '../components/ListManager.vue'
 import Sparkline from '../components/Sparkline.vue'
 import { sparks, loadSparks } from '../spark.js'
+import { karmas, loadListKarma, shortNumber } from '../karma.js'
 import { follows, mutes } from '../follows.js'
 
 const props = defineProps({ feed: String, sort: String })
@@ -39,6 +40,13 @@ watch(
   () => (live.sparklines && props.feed !== 'jobs' ? pages.value : null),
   (shown) => shown && loadSparks(allStories.value.map((s) => s.id)),
 )
+
+watch(
+  () => (live.listKarma && props.feed !== 'jobs' ? pages.value : null),
+  (shown) => shown && loadListKarma(allStories.value.filter((s) => s.descendants).map((s) => s.id)),
+)
+const karmaTip = (k) =>
+  `Comment karma: ${k.total.toLocaleString()} from ${k.commenters.toLocaleString()} people, each counted once${k.known < k.commenters ? ` (${k.known} looked up so far)` : ''}`
 
 // Optional looks, each behind its own switch in the header.
 function titleStyle(s) {
@@ -277,6 +285,9 @@ onUnmounted(() => {
               <template v-if="s.type !== 'job'">
                 | <RouterLink :to="`/item/${s.id}`">{{ s.descendants ? `${s.descendants} comments` : 'discuss' }}<span v-if="s.newComments" class="new-count"> ({{ s.newComments }} new)</span></RouterLink>
                 <Sparkline v-if="live.sparklines && s.descendants" :data="sparks[s.id]?.comments" :current="s.descendants" kind="comments" />
+                <span v-if="live.listKarma && s.descendants && karmas[s.id]" class="karma" :title="karmaTip(karmas[s.id])">
+                  · {{ shortNumber(karmas[s.id].total) }}{{ karmas[s.id].known < karmas[s.id].commenters ? '+' : '' }} karma
+                </span>
               </template>
             </div>
           </div>

@@ -7,6 +7,7 @@ const TREND_KEY = 'hn-reader.trend-colors'
 const MIN_KEY = 'hn-reader.min-points'
 const ONLY_NEW_KEY = 'hn-reader.only-new-comments'
 const SPARK_KEY = 'hn-reader.sparklines'
+const KARMA_KEY = 'hn-reader.list-karma'
 
 export const live = reactive({
   auto: localStorage.getItem(AUTO_KEY) !== '0', // the "Live updates" switch, on unless switched off before
@@ -15,6 +16,7 @@ export const live = reactive({
   minPoints: Math.max(0, Number(localStorage.getItem(MIN_KEY)) || 0), // story lists hide stories below this
   onlyNew: localStorage.getItem(ONLY_NEW_KEY) === '1', // story pages fold away what was already seen
   sparklines: localStorage.getItem(SPARK_KEY) !== '0', // tiny history lines next to points and comments
+  listKarma: localStorage.getItem(KARMA_KEY) !== '0', // commenters' combined karma next to the comment count
   seenAt: null, // unix seconds: stories and comments older than this are "seen"; 0 = never marked
   connected: false, // browser <-> local server
   status: null, // last status event from the server (HN <-> server)
@@ -36,6 +38,11 @@ export function setTrendColors(on) {
 export function setSparklines(on) {
   live.sparklines = on
   localStorage.setItem(SPARK_KEY, on ? '1' : '0')
+}
+
+export function setListKarma(on) {
+  live.listKarma = on
+  localStorage.setItem(KARMA_KEY, on ? '1' : '0')
 }
 
 export function setOnlyNew(on) {

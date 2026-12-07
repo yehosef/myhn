@@ -2,7 +2,7 @@
 import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
 import { FEEDS, agoSeconds, timeAgo } from './api.js'
 import { jump } from './jump.js'
-import { live, setAuto, setSizeByScore, setTrendColors, setSparklines, setSeen } from './live.js'
+import { live, setAuto, setSizeByScore, setTrendColors, setSparklines, setListKarma, setSeen } from './live.js'
 
 // Header shows only a colored circle; the state and details appear when hovering it.
 const indicator = computed(() => {
@@ -120,6 +120,11 @@ const seenTip = computed(() =>
             <input type="checkbox" :checked="live.sparklines" @change="setSparklines($event.target.checked)" />
             <span class="track"></span>
             <span class="switch-label">Sparklines</span>
+          </label>
+          <label class="switch" title="Next to the comment count: the combined karma of everyone who commented, each counted once.">
+            <input type="checkbox" :checked="live.listKarma" @change="setListKarma($event.target.checked)" />
+            <span class="track"></span>
+            <span class="switch-label">Comment karma</span>
           </label>
         </div>
       </div>

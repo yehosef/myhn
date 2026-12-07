@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.0 — 2026-12-07
+- Story lists show the commenters' combined karma after the comment count. People not yet known are
+  looked up in the background; a "+" marks a total still filling in. "Comment karma" in the gear menu
+  switches it off.
+  Deploy target: local pm2 app `hn-reader` on port 9001 (needs `bun run build` and `pm2 restart hn-reader`).
+
 ## 0.11.1 — 2026-12-07
 - Comment karma uses the user records the reader already holds, so fewer people are looked up on
   Hacker News again.

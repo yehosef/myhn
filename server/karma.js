@@ -1,11 +1,13 @@
 // "Comment karma": the combined karma of everyone who commented on a story, each person once.
 // Karma comes from the stored user record or the small karma table, whichever was fetched later; when
 // that is missing or over a day old, only the number is read from HN (user/<name>/karma).
-import { run, all } from './db.js'
+import { run, all, IN_IDS } from './db.js'
 
 const TTL_MS = 86_400_000
-const PARALLEL = 16
+const PARALLEL = 16 // a story page waits for its own commenters
+const BACKGROUND = 8 // lists do not wait; their commenters are fetched behind the scenes
 const BUDGET_MS = 8000
+const BATCH = 100
 const BASE = 'https://hacker-news.firebaseio.com/v0'
 const inFlight = new Map() // name -> promise, so two requests do not fetch the same person twice
 
@@ -23,47 +25,96 @@ function fetchKarma(name) {
   return p
 }
 
-/** Returns { total, commenters, known }; known < commenters means some are still to be fetched. */
-export async function commentKarma(id) {
-  // One row per commenter with the newest copy of their karma we hold (fetched_at 0 = none).
-  const rows = await all(
+async function save(fetched) {
+  if (!fetched.length) return
+  const ts = Date.now()
+  const slots = fetched.map((_, i) => `($${i * 3 + 1}, $${i * 3 + 2}, $${i * 3 + 3})`).join(',')
+  await run(`INSERT OR REPLACE INTO karma VALUES ${slots}`, fetched.flatMap(([n, k]) => [n, k, ts]))
+}
+
+// One row per (story, commenter) with the newest copy of their karma we hold (fetched_at 0 = none).
+const commenterRows = (ids) =>
+  all(
     `WITH RECURSIVE t AS (
-       SELECT id, author, deleted FROM items WHERE parent = $id AND type = 'comment' AND NOT dead
+       SELECT parent AS root, id, author, deleted FROM items WHERE parent ${IN_IDS} AND type = 'comment' AND NOT dead
        UNION ALL
-       SELECT i.id, i.author, i.deleted FROM items i JOIN t ON i.parent = t.id WHERE i.type = 'comment' AND NOT i.dead
+       SELECT t.root, i.id, i.author, i.deleted FROM items i JOIN t ON i.parent = t.id WHERE i.type = 'comment' AND NOT i.dead
      ),
-     c AS (SELECT DISTINCT author FROM t WHERE author IS NOT NULL AND NOT deleted)
-     SELECT c.author,
+     c AS (SELECT DISTINCT root, author FROM t WHERE author IS NOT NULL AND NOT deleted)
+     SELECT c.root, c.author,
             CASE WHEN coalesce(u.fetched_at, 0) >= coalesce(k.fetched_at, 0) THEN u.karma ELSE k.karma END AS karma,
             greatest(coalesce(u.fetched_at, 0), coalesce(k.fetched_at, 0)) AS fetched_at
      FROM c LEFT JOIN users u ON u.id = c.author LEFT JOIN karma k ON k.id = c.author`,
-    { id },
+    { ids: JSON.stringify(ids) },
   )
-  const commenters = rows.map((r) => r.author)
-  if (!commenters.length) return { total: 0, commenters: 0, known: 0 }
 
-  const have = new Map(rows.filter((r) => r.fetched_at > 0).map((r) => [r.author, r.karma])) // a stale value still beats none
-  const due = rows.filter((r) => Date.now() - r.fetched_at >= TTL_MS).map((r) => r.author)
+// { total, commenters, known } for one story's rows; known < commenters means some are still to be fetched.
+const sumUp = (rows) => ({
+  total: rows.reduce((sum, r) => sum + (r.karma ?? 0), 0),
+  commenters: rows.length,
+  known: rows.filter((r) => r.fetched_at > 0).length,
+})
+const isDue = (r) => Date.now() - r.fetched_at >= TTL_MS // a stale value still counts until replaced
 
+/** For a story page: looks up whoever is missing before answering, within a time limit. */
+export async function commentKarma(id) {
+  const rows = await commenterRows([id])
+  const due = rows.filter(isDue)
   const fetched = []
   const deadline = Date.now() + BUDGET_MS
   let next = 0
   const worker = async () => {
     while (next < due.length && Date.now() < deadline) {
       try {
-        fetched.push(await fetchKarma(due[next++]))
+        fetched.push(await fetchKarma(due[next++].author))
       } catch {}
     }
   }
   await Promise.all(Array.from({ length: Math.min(PARALLEL, due.length) }, worker))
+  await save(fetched)
+  const got = new Map(fetched)
+  return sumUp(rows.map((r) => (got.has(r.author) ? { ...r, karma: got.get(r.author), fetched_at: Date.now() } : r)))
+}
 
-  if (fetched.length) {
-    const ts = Date.now()
-    const slots = fetched.map((_, i) => `($${i * 3 + 1}, $${i * 3 + 2}, $${i * 3 + 3})`).join(',')
-    await run(`INSERT OR REPLACE INTO karma VALUES ${slots}`, fetched.flatMap(([n, k]) => [n, k, ts]))
-    for (const [n, k] of fetched) have.set(n, k)
+// ------------------------------------------------------------------ lists
+
+const queue = new Set()
+let pumping = false
+
+async function pump() {
+  if (pumping) return
+  pumping = true
+  try {
+    while (queue.size) {
+      const batch = [...queue].slice(0, BATCH)
+      const fetched = []
+      let next = 0
+      const worker = async () => {
+        while (next < batch.length) {
+          try {
+            fetched.push(await fetchKarma(batch[next++]))
+          } catch {}
+        }
+      }
+      await Promise.all(Array.from({ length: BACKGROUND }, worker))
+      await save(fetched)
+      for (const n of batch) queue.delete(n) // failures are asked for again by the next list request
+    }
+  } finally {
+    pumping = false
   }
+}
 
-  const total = commenters.reduce((sum, n) => sum + (have.get(n) ?? 0), 0)
-  return { total, commenters: commenters.length, known: commenters.filter((n) => have.has(n)).length }
+/** For lists: answers from what is stored and queues the rest. Returns { id: { total, commenters, known } }. */
+export async function listKarma(ids) {
+  if (!ids.length) return {}
+  const rows = await commenterRows(ids)
+  const stories = new Map()
+  for (const r of rows) {
+    if (isDue(r)) queue.add(r.author)
+    if (!stories.has(r.root)) stories.set(r.root, [])
+    stories.get(r.root).push(r)
+  }
+  pump().catch((e) => console.error(new Date().toISOString(), 'karma lookups failed', e.message))
+  return Object.fromEntries([...stories].map(([id, list]) => [id, sumUp(list)]))
 }
