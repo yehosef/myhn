@@ -19,9 +19,11 @@ a:hover { text-decoration: underline; }
   padding: 8px 16px; background: var(--accent);
 }
 .topbar .logo { font-weight: bold; border: 1px solid #fff; color: #fff; padding: 0 4px; }
-.topbar nav { display: flex; gap: 14px; flex-wrap: wrap; }
-.topbar nav a { color: #000; }
-.topbar nav a.router-link-active { color: #fff; font-weight: bold; }
+.topbar nav { display: flex; gap: 2px; flex-wrap: wrap; }
+.topbar nav a, .seen-actions button { color: #fff; font-weight: bold; border-radius: 4px; }
+.topbar nav a { padding: 1px 6px; }
+.topbar nav a:hover, .seen-actions button:hover:not(:disabled), .gear:hover { background: rgba(0, 0, 0, 0.12); text-decoration: none; }
+.topbar nav a.router-link-active { background: rgba(0, 0, 0, 0.22); }
 
 main { max-width: 900px; margin: 0 auto; padding: 12px 16px 48px; }
 .muted, .meta, .domain { color: var(--muted); }
@@ -90,17 +92,20 @@ main { max-width: 900px; margin: 0 auto; padding: 12px 16px 48px; }
 
 /* gear menu */
 .settings { position: relative; display: flex; }
-.gear { display: flex; padding: 0; border: 0; background: none; cursor: pointer; color: #000; }
-.gear[aria-expanded='true'] { color: #fff; }
+.gear { display: flex; padding: 1px; border: 0; border-radius: 4px; background: none; cursor: pointer; color: #fff; }
+.gear[aria-expanded='true'] { background: rgba(0, 0, 0, 0.22); }
 .menu {
   position: absolute; top: 100%; right: 0; margin-top: 8px; z-index: 5; display: flex; flex-direction: column; gap: 10px;
   padding: 10px 14px; white-space: nowrap; background: #fff; border: 1px solid #e3e3d8; border-radius: 6px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
 }
 
 /* seen mark */
-.seen-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
-.seen-actions button { font: inherit; font-size: 12px; line-height: 15px; padding: 0 10px; cursor: pointer; border-radius: 10px; border: 1px solid #fff; background: transparent; color: #000; white-space: nowrap; }
-.seen-actions button:hover { background: #fff; }
+.seen-actions { display: flex; align-items: center; gap: 2px; margin-left: auto; }
+.seen-actions button { display: flex; align-items: center; font-family: inherit; font-size: 13px; line-height: 18px; padding: 1px 7px; cursor: pointer; border: 0; background: transparent; white-space: nowrap; }
+.seen-actions button:disabled { opacity: 0.45; cursor: default; }
+.seen-actions .arrow { padding: 2px 5px; }
+.seen-actions .arrow svg { fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.seen-actions .undo { text-decoration: underline; }
 .seen-error { font-size: 12px; color: #fff; }
 .story.seen .title, .recent li.seen > a { opacity: 0.45; }
 .new-count { color: #c2410c; font-weight: bold; }
@@ -203,7 +208,7 @@ main { max-width: 900px; margin: 0 auto; padding: 12px 16px 48px; }
 .minpoints { margin-left: auto; display: flex; align-items: center; gap: 6px; }
 .minpoints input { width: 64px; padding: 1px 4px; font: inherit; border: 1px solid #ccc; border-radius: 3px; background: #fff; }
 .page-title { font-size: 18px; font-weight: normal; margin: 8px 0 4px; }
-.topbar nav a.quiet { opacity: 0.7; }
+.topbar nav a.quiet { opacity: 0.75; font-weight: normal; }
 
 /* history chart: comments line, panning */
 .history path.comments-line { stroke: #319795; stroke-width: 1.8; }
@@ -222,6 +227,15 @@ main { max-width: 900px; margin: 0 auto; padding: 12px 16px 48px; }
 /* narrow screens: the list links get their own scrollable row under the buttons */
 @media (max-width: 760px) {
   .topbar { flex-wrap: wrap; gap: 6px 12px; padding: 7px 12px; }
-  .topbar nav { order: 1; flex: 1 0 100%; flex-wrap: nowrap; gap: 10px; font-size: 13px; overflow-x: auto; scrollbar-width: none; }
+  .topbar nav { order: 1; flex: 1 0 100%; flex-wrap: nowrap; gap: 0; font-size: 13px; overflow-x: auto; scrollbar-width: none; }
   .page-label { top: 66px; }
 }
+
+/* story page: "only new" switch, folded threads, shortened context, jump target */
+.comment-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 16px 0 0; font-size: 12px; }
+.comment-tools + .comments { margin-top: 10px; }
+.fold { margin-bottom: 10px; }
+.fold button { font: inherit; font-size: 12px; padding: 0; border: 0; background: none; cursor: pointer; color: var(--muted); }
+.fold button:hover { color: #a34400; text-decoration: underline; }
+.text.clamp { max-height: 2.9em; overflow: hidden; cursor: pointer; -webkit-mask-image: linear-gradient(#000 55%, transparent); mask-image: linear-gradient(#000 55%, transparent); }
+.jumped { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 2px; }

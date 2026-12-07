@@ -3,7 +3,7 @@ import { ref, computed } from 'vue'
 import { fetchUser, timeAgo, SORTS } from '../api.js'
 import ListToggle from '../components/ListToggle.vue'
 import { follows, mutes } from '../follows.js'
-import { isSeen } from '../live.js'
+import { isSeen, isUnseen } from '../live.js'
 
 const props = defineProps({ id: String })
 const user = ref(null)
@@ -31,7 +31,7 @@ fetchUser(props.id)
       <a v-for="k in ['new', 'points', 'comments', 'old']" :key="k" href="#" :class="{ active: sort === k }" @click.prevent="sort = k">{{ SORTS[k] }}</a>
     </nav>
     <ul class="recent">
-      <li v-for="s in stories" :key="s.id" :class="{ seen: isSeen(s.time) }">
+      <li v-for="s in stories" :key="s.id" :class="{ seen: isSeen(s.time), unseen: isUnseen(s.time) }">
         <RouterLink :to="`/item/${s.id}`">{{ s.title }}</RouterLink>
         <span class="muted"> · {{ s.score }} points · {{ s.descendants ?? 0 }} comments<span v-if="s.newComments" class="new-count"> ({{ s.newComments }} new)</span> · {{ timeAgo(s.time) }}</span>
       </li>

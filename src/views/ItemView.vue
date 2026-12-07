@@ -1,8 +1,9 @@
 <script setup>
 import { ref, computed, provide, onUnmounted, watch } from 'vue'
 import { fetchItem, domain, timeAgo } from '../api.js'
-import { live, onBatch, isUnseen } from '../live.js'
-import Comment from '../components/Comment.vue'
+import { live, onBatch, setOnlyNew } from '../live.js'
+import CommentList from '../components/CommentList.vue'
+import { countNew } from '../tree.js'
 import HistoryChart from '../components/HistoryChart.vue'
 import ListToggle from '../components/ListToggle.vue'
 import { follows, mutes } from '../follows.js'
@@ -24,9 +25,10 @@ const idsOf = (node, set = new Set()) => {
   return set
 }
 
-// Comments posted since the seen mark.
-const countNew = (n) => n.children.reduce((a, c) => a + (c.by && isUnseen(c.time) ? 1 : 0) + countNew(c), 0)
-const newCount = computed(() => (item.value && live.seenAt && item.value.time <= live.seenAt ? countNew(item.value) : 0))
+// Comments posted since the seen mark. A story newer than the mark is new as a whole.
+const older = computed(() => !!item.value && !!live.seenAt && item.value.time <= live.seenAt)
+const newCount = computed(() => (older.value ? countNew(item.value) : 0))
+provide('onlyNew', computed(() => live.onlyNew && older.value))
 
 let known = null
 async function load({ highlight = false } = {}) {
@@ -102,9 +104,15 @@ onUnmounted(() => {
 
     <HistoryChart v-if="item.type === 'story' || item.type === 'poll'" :id="item.id" :refresh="refresh" />
 
-    <ul class="comments">
-      <Comment v-for="c in item.children" :key="c.id" :node="c" :parent="item" />
-    </ul>
+    <div v-if="older && item.children.length" class="comment-tools">
+      <label class="switch" title="Fold away older threads and shorten the older comments that lead to a new one">
+        <input type="checkbox" :checked="live.onlyNew" @change="setOnlyNew($event.target.checked)" />
+        <span class="track"></span>
+        <span class="switch-label">Only new comments</span>
+      </label>
+      <span class="muted">{{ newCount ? `${newCount} new since you marked` : 'Nothing new since you marked' }}</span>
+    </div>
+    <CommentList :nodes="item.children" :parent="item" />
     <p v-if="!item.children.length" class="muted">No comments yet.</p>
   </article>
 </template>

@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
 import { FEEDS, agoSeconds, timeAgo } from './api.js'
+import { jump } from './jump.js'
 import { live, setAuto, setSizeByScore, setTrendColors, setSeen } from './live.js'
 
 // Header shows only a colored circle; the state and details appear when hovering it.
@@ -82,6 +83,12 @@ const seenTip = computed(() =>
       <RouterLink to="/muted" class="quiet" title="Users and sites hidden from the lists">Muted</RouterLink>
     </nav>
     <div class="seen-actions">
+      <button class="arrow" :disabled="!live.seenAt" title="Previous new item on this page" aria-label="Previous new item" @click="jump(-1)">
+        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" /></svg>
+      </button>
+      <button class="arrow" :disabled="!live.seenAt" title="Next new item on this page" aria-label="Next new item" @click="jump(1)">
+        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 3v10M3.5 8.5 8 13l4.5-4.5" /></svg>
+      </button>
       <button class="mark-seen" :title="seenTip" @click="markSeen()">Mark all as seen</button>
       <button v-if="undo !== null" class="undo" @click="markSeen(undo)">Undo</button>
       <span v-if="seenError" class="seen-error" :title="seenError">Failed</span>
@@ -89,7 +96,7 @@ const seenTip = computed(() =>
     <div class="right">
       <div ref="menuEl" class="settings">
         <button class="gear" :aria-expanded="menu" aria-label="Display settings" title="Display settings" @click="menu = !menu">
-          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
             <path fill="currentColor" d="M19.4 13a7.8 7.8 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.6 7.6 0 0 0-1.7-1L15 3.2h-4l-.4 2.7a7.6 7.6 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.8 7.8 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.6 7.6 0 0 0 1.7 1l.4 2.7h4l.4-2.7a7.6 7.6 0 0 0 1.7-1l2.5 1 2-3.5ZM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Z" />
           </svg>
         </button>

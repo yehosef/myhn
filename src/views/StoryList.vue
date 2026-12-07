@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, watch, nextTick, onMounted, onUnmounted, onActivated, onDeactivated } from 'vue'
 import { fetchFeed, FEEDS, PAGE_SIZE, SORTS, defaultSort, sortsFor, domain, timeAgo } from '../api.js'
-import { live, onBatch, onFeed, setMinPoints, isSeen } from '../live.js'
+import { live, onBatch, onFeed, setMinPoints, isSeen, isUnseen } from '../live.js'
 import { titleSize } from '../size.js'
 import { trendColor } from '../trend.js'
 import ListManager from '../components/ListManager.vue'
@@ -250,7 +250,7 @@ onUnmounted(() => {
     <section v-for="pg in pages" :key="pg.page" class="page-block">
       <div class="page-gutter"><span class="page-label" :title="`Page ${pg.page}`">{{ pg.page }}</span></div>
       <TransitionGroup tag="ol" name="flip" class="stories">
-        <li v-for="(s, i) in pg.stories" :key="s.id" class="story" :class="{ flash: flash[s.id], seen: isSeen(s.time) }">
+        <li v-for="(s, i) in pg.stories" :key="s.id" class="story" :class="{ flash: flash[s.id], seen: isSeen(s.time), unseen: isUnseen(s.time) }">
           <span v-if="feed !== 'follows'" class="rank" :title="rankTitle(s)">{{ (pg.page - 1) * PAGE_SIZE + i + 1 }}.</span>
           <div class="body">
             <div class="title" :style="titleStyle(s)">

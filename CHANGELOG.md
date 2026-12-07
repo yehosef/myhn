@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.0 — 2026-12-07
+- Up and down arrows in the header jump to the previous or next new story or comment on the page.
+- Story pages have an "Only new comments" switch: older threads fold into one line, and older comments
+  leading to a new one are shortened (click to read). The choice is remembered.
+- Header controls are white and bold on the orange.
+  Deploy target: local pm2 app `hn-reader` on port 9001 (needs `bun run build`).
+
 ## 0.8.1 — 2026-12-07
 - Article summaries no longer load the machine owner's personal Claude Code setup (instructions,
   hooks, skills, plugins): the summarizer now runs `claude` with `--safe-mode`.
