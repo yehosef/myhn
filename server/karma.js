@@ -118,3 +118,41 @@ export async function listKarma(ids) {
   pump().catch((e) => console.error(new Date().toISOString(), 'karma lookups failed', e.message))
   return Object.fromEntries([...stories].map(([id, list]) => [id, sumUp(list)]))
 }
+
+// ------------------------------------------------------------------ names
+
+const NAME_RE = /^[A-Za-z0-9_-]{1,20}$/
+const MAX_NAMES = 300
+
+const held = (names) =>
+  all(
+    `WITH n AS (SELECT unnest(CAST($names AS VARCHAR[])) AS name)
+     SELECT n.name,
+            CASE WHEN coalesce(u.fetched_at, 0) >= coalesce(k.fetched_at, 0) THEN u.karma ELSE k.karma END AS karma,
+            greatest(coalesce(u.fetched_at, 0), coalesce(k.fetched_at, 0)) AS fetched_at
+     FROM n LEFT JOIN users u ON u.id = n.name LEFT JOIN karma k ON k.id = n.name`,
+    { names: JSON.stringify(names) },
+  )
+
+/** { name: karma } for those already known; the others are looked up behind the scenes. */
+export async function karmaOf(names) {
+  const wanted = [...new Set(names.filter((n) => NAME_RE.test(n)))].slice(0, MAX_NAMES)
+  if (!wanted.length) return {}
+  const rows = await held(wanted)
+  for (const r of rows) if (isDue(r)) queue.add(r.name)
+  pump().catch((e) => console.error(new Date().toISOString(), 'karma lookups failed', e.message))
+  return Object.fromEntries(rows.filter((r) => r.karma != null).map((r) => [r.name, r.karma]))
+}
+
+/** For the card on a name. Story and comment counts cover what is stored here. */
+export async function person(name) {
+  if (!NAME_RE.test(name)) return null
+  const [k] = await held([name])
+  const [u] = await all('SELECT created, len(CAST(submitted AS INTEGER[])) AS submissions FROM users WHERE id = $name', { name })
+  const [c] = await all(
+    `SELECT count(*) FILTER (WHERE type IN ('story', 'poll')) AS stories, count(*) FILTER (WHERE type = 'comment') AS comments
+     FROM items WHERE author = $name AND NOT deleted AND NOT dead`,
+    { name },
+  )
+  return { karma: k.karma ?? null, created: u?.created ?? null, submissions: u?.submissions ?? null, stories: c.stories, comments: c.comments }
+}

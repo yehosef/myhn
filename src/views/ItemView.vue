@@ -1,15 +1,20 @@
 <script setup>
 import { ref, computed, provide, onUnmounted, watch } from 'vue'
-import { fetchItem, fetchKarma, domain, timeAgo } from '../api.js'
+import { fetchItem, fetchKarma, recordOpen, domain, timeAgo } from '../api.js'
 import { live, onBatch, setOnlyNew } from '../live.js'
 import CommentList from '../components/CommentList.vue'
 import { countNew } from '../tree.js'
+import { markCovers } from '../marks.js'
 import HistoryChart from '../components/HistoryChart.vue'
 import ListToggle from '../components/ListToggle.vue'
 import { follows, mutes } from '../follows.js'
 import Summary from '../components/Summary.vue'
+import UserName from '../components/UserName.vue'
+import { useRouter } from 'vue-router'
+import { plural, setTitle, textLink } from '../text.js'
 
 const props = defineProps({ id: String })
+const router = useRouter()
 const item = ref(null)
 const error = ref('')
 const refresh = ref(0)
@@ -25,9 +30,18 @@ const idsOf = (node, set = new Set()) => {
   return set
 }
 
-// Comments posted since the seen mark. A story newer than the mark is new as a whole.
-const older = computed(() => !!item.value && !!live.seenAt && item.value.time <= live.seenAt)
-const newCount = computed(() => (older.value ? countNew(item.value) : 0))
+// Comments are new after the later of the seen mark and the visit before this one. A story posted after
+// that moment is new as a whole.
+const lastVisit = ref(0)
+recordOpen(Number(props.id))
+  .then((r) => (lastVisit.value = r.prev))
+  .catch(() => {})
+const mark = computed(() => (markCovers(Number(props.id), live.seenAt) ? (live.seenAt ?? 0) : 0))
+const since = computed(() => Math.max(mark.value, lastVisit.value))
+provide('since', since)
+const older = computed(() => !!item.value && since.value > 0 && item.value.time <= since.value)
+const newCount = computed(() => (older.value ? countNew(item.value, since.value) : 0))
+const sinceWhat = computed(() => (lastVisit.value > mark.value ? 'your last visit' : 'you marked'))
 provide('onlyNew', computed(() => live.onlyNew && older.value))
 
 // Combined karma of the commenters. Asked for after the comments are in, since it counts stored ones.
@@ -64,6 +78,7 @@ async function load({ highlight = false } = {}) {
     }
     known = ids
     item.value = tree
+    setTitle(tree.title ?? `Comment by ${tree.by ?? 'unknown'}`)
     loadKarma()
     waiting.value = false
     refresh.value++
@@ -108,25 +123,27 @@ onUnmounted(() => {
     <button v-if="waiting && !live.auto" class="changed" @click="load({ highlight: true })">New activity · click to refresh</button>
     <h1>
       <a v-if="item.url" :href="item.url" target="_blank" rel="noopener">{{ item.title }}</a>
-      <span v-else>{{ item.title }}</span>
+      <span v-else>{{ item.title ?? (item.type === 'comment' ? 'Comment' : '') }}</span>
       <span v-if="domain(item.url)" class="domain">({{ domain(item.url) }})</span>
       <ListToggle v-if="domain(item.url)" :store="follows" kind="domain" :value="domain(item.url)" off="Follow" on="Following" tip="Show stories in Following from" />
       <ListToggle v-if="domain(item.url)" :store="mutes" kind="domain" :value="domain(item.url)" off="Mute" on="Muted" tip="Hide stories from" />
     </h1>
     <div class="meta">
-      <template v-if="item.score != null">{{ item.score }} points by </template>
-      <RouterLink v-if="item.by" :to="`/user/${item.by}`">{{ item.by }}</RouterLink>
+      <template v-if="item.score != null">{{ plural(item.score, 'point') }} by </template>
+      <UserName v-if="item.by" :name="item.by" />
       <ListToggle v-if="item.by" :store="follows" kind="user" :value="item.by" off="Follow" on="Following" tip="Show stories in Following from" />
       <ListToggle v-if="item.by" :store="mutes" kind="user" :value="item.by" off="Mute" on="Muted" tip="Hide stories from" />
       {{ timeAgo(item.time) }}
-      <template v-if="item.descendants != null">| {{ item.descendants }} comments<span v-if="newCount" class="new-count"> ({{ newCount }} new)</span></template>
+      <template v-if="item.descendants != null">| {{ plural(item.descendants, 'comment') }}<span v-if="newCount" class="new-count"> ({{ newCount }} new)</span></template>
       <span v-if="karma?.commenters" :title="`Combined karma of the ${karma.commenters} people who commented, each counted once${karma.known < karma.commenters ? ` (${karma.known} looked up so far)` : ''}`">
         | comment karma {{ karma.total.toLocaleString() }}{{ karma.known < karma.commenters ? '+' : '' }}
-        <span class="muted">({{ karma.commenters.toLocaleString() }} {{ karma.commenters === 1 ? 'person' : 'people' }})</span>
+        <span class="muted">({{ plural(karma.commenters, 'person', 'people') }})</span>
       </span>
+      | <a :href="`https://news.ycombinator.com/item?id=${item.id}`" target="_blank" rel="noopener">on HN</a>
+      <template v-if="item.parent">| <RouterLink :to="`/item/${item.parent}`">parent</RouterLink></template>
     </div>
     <Summary v-if="item.url" :id="item.id" />
-    <div v-if="item.text" class="text" v-html="item.text"></div>
+    <div v-if="item.text" class="text" @click="textLink($event, router)" v-html="item.text"></div>
 
     <HistoryChart v-if="item.type === 'story' || item.type === 'poll'" :id="item.id" :refresh="refresh" />
 
@@ -136,7 +153,7 @@ onUnmounted(() => {
         <span class="track"></span>
         <span class="switch-label">Only new comments</span>
       </label>
-      <span class="muted">{{ newCount ? `${newCount} new since you marked` : 'Nothing new since you marked' }}</span>
+      <span class="muted">{{ newCount ? `${newCount} new since ${sinceWhat}` : `Nothing new since ${sinceWhat}` }}</span>
     </div>
     <CommentList :nodes="item.children" :parent="item" />
     <p v-if="!item.children.length" class="muted">No comments yet.</p>

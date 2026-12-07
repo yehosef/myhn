@@ -52,19 +52,18 @@ const ORDER = {
   comments: 'descendants DESC NULLS LAST, time DESC, id DESC',
 }
 
-export async function followsPage(page, pageSize, sort = 'new', min = 0, count = 1) {
+export async function followsPage(page, pageSize, sort = 'new', count = 1) {
   const rows = await all(
     `SELECT * EXCLUDE (host), count(*) OVER () AS total FROM (
        SELECT * FROM (${MATCH})
        WHERE (why_kind = 'user' OR host = why_value OR ends_with(host, '.' || why_value))
-         AND ($min <= 0 OR score >= $min)
          AND NOT EXISTS (
            SELECT 1 FROM mutes m
            WHERE (m.kind = 'user' AND m.value = author) OR (m.kind = 'domain' AND (host = m.value OR ends_with(host, '.' || m.value)))
          )
        QUALIFY row_number() OVER (PARTITION BY id ORDER BY (why_kind = 'user') DESC) = 1
      ) ORDER BY ${ORDER[sort] ?? ORDER.new} LIMIT $limit OFFSET $offset`,
-    { limit: pageSize * count, offset: (page - 1) * pageSize, min },
+    { limit: pageSize * count, offset: (page - 1) * pageSize },
   )
   return { total: rows[0]?.total ?? 0, rows }
 }

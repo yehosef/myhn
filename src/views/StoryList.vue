@@ -1,21 +1,26 @@
 <script setup>
 import { ref, computed, watch, nextTick, onMounted, onUnmounted, onActivated, onDeactivated } from 'vue'
 import { fetchFeed, FEEDS, PAGE_SIZE, SORTS, defaultSort, sortsFor, domain, timeAgo } from '../api.js'
-import { live, onBatch, onFeed, setMinPoints, isSeen, isUnseen } from '../live.js'
+import { live, onBatch, onFeed, setShow } from '../live.js'
 import { titleSize } from '../size.js'
 import { trendColor } from '../trend.js'
 import ListManager from '../components/ListManager.vue'
 import Sparkline from '../components/Sparkline.vue'
+import UserName from '../components/UserName.vue'
+import { plural, setTitle } from '../text.js'
 import { sparks, loadSparks } from '../spark.js'
 import { karmas, loadListKarma, shortNumber } from '../karma.js'
 import { follows, mutes } from '../follows.js'
+import { noteMarks } from '../marks.js'
 
 const props = defineProps({ feed: String, sort: String })
 
 // Sorted or filtered lists are rebuilt by the server, so live changes refetch instead of moving rows by hand.
 const current = computed(() => props.sort || defaultSort(props.feed))
 const sorted = computed(() => current.value !== defaultSort(props.feed))
-const filtered = computed(() => (live.minPoints > 0 && props.feed !== 'jobs') || mutes.state.list.length > 0)
+const SHOWS = { all: 'All', new: 'New stories', activity: 'Anything new' }
+const show = computed(() => (live.seenAt ? live.show : 'all')) // without a mark everything is new
+const filtered = computed(() => show.value !== 'all' || mutes.state.list.length > 0)
 // Sorted or filtered lists are rebuilt by the server, so the position numbers are not HN ranks.
 const reordered = computed(() => sorted.value || filtered.value)
 const sortLink = (key) => ({ query: key === defaultSort(props.feed) ? {} : { sort: key } })
@@ -74,13 +79,15 @@ function flashStory(id) {
 
 let seq = 0
 // (Re)load everything shown so far in one request, so all pages stay consistent with each other.
-async function load({ silent = false } = {}) {
+// keep: hold the rows already on screen, even ones that stopped being new (just opened, say).
+async function load({ silent = false, keep = true } = {}) {
   const mine = ++seq
   if (!silent) loading.value = true
   error.value = ''
   try {
     const count = Math.max(1, pages.value.length)
-    const d = await fetchFeed(props.feed, 1, current.value, live.minPoints, count)
+    const held = keep && show.value !== 'all' ? allStories.value.map((s) => s.id) : []
+    const d = await fetchFeed(props.feed, 1, current.value, count, show.value, held)
     if (mine !== seq) return
     const before = new Map(allStories.value.map((s) => [s.id, s]))
     if (before.size) {
@@ -91,6 +98,7 @@ async function load({ silent = false } = {}) {
         }
       }
     }
+    noteMarks(d.pages.flatMap((p) => p.stories), live.seenAt)
     pages.value = d.pages // same keys: stories animate to their new positions within a page
     total.value = d.total
     waiting.value = false
@@ -108,11 +116,13 @@ async function loadMore() {
   const next = pages.value.length + 1
   loadingMore.value = true
   try {
-    const d = await fetchFeed(props.feed, next, current.value, live.minPoints, 1)
+    const held = show.value !== 'all' ? allStories.value.map((s) => s.id) : []
+    const d = await fetchFeed(props.feed, next, current.value, 1, show.value, held)
     if (mine !== seq) return
     // A list that shifted between requests can repeat a story: show each only once.
     const seen = new Set(allStories.value.map((s) => s.id))
     const p = d.pages[0]
+    noteMarks(p.stories, live.seenAt)
     pages.value = [...pages.value, { ...p, stories: p.stories.filter((s) => !seen.has(s.id)) }]
     total.value = d.total
   } catch (e) {
@@ -139,9 +149,9 @@ onMounted(() => {
 
 // Refetch whatever is loaded; while this list is cached behind another page, do it on return instead.
 let stale = false
-function refresh({ silent = true } = {}) {
+function refresh(options = { silent: true }) {
   if (!active.value) stale = true
-  else load({ silent })
+  else load(options)
 }
 onDeactivated(() => (active.value = false))
 onActivated(() => {
@@ -151,27 +161,31 @@ onActivated(() => {
 })
 
 load()
+const title = () => setTitle(FEEDS[props.feed].title)
+title()
+onActivated(title)
 watch(() => live.epoch, () => refresh())
 // Following and unfollowing changes what the Following list contains.
 watch(() => follows.key(), () => props.feed === 'follows' && refresh())
 // Muting or unmuting changes every list.
 watch(() => mutes.key(), () => refresh())
-// A new minimum starts the list again from the first page.
-watch(
-  () => live.minPoints,
-  () => {
-    seq++
-    pages.value = []
-    total.value = 0
-    window.scrollTo(0, 0)
-    refresh({ silent: false })
-  },
-)
-
-// A new seen mark changes the new-comment counts. The first value only arrives with the connection.
+// Starting over from the first page: another "Show" choice, or a new mark while one is in force.
+function restart() {
+  seq++
+  pages.value = []
+  total.value = 0
+  if (active.value) window.scrollTo(0, 0)
+  refresh({ silent: false, keep: false })
+}
+watch(() => live.show, restart)
+// The server decides what is seen. The first value of the mark only arrives with the connection.
 watch(
   () => live.seenAt,
-  (at, old) => old !== null && refresh(),
+  (at, old) => {
+    if (old === null) noteMarks(allStories.value, at)
+    if (live.show !== 'all') restart()
+    else if (old !== null) refresh()
+  },
 )
 // Switching on applies whatever piled up while it was off.
 watch(
@@ -202,7 +216,7 @@ const offBatch = onBatch((b) => {
       if (scoreChanged) flashStory(s.id)
       if (it.score != null) s.score = it.score
       // Comments that arrive while the page is open are newer than the mark.
-      if (countChanged && isSeen(s.time) && it.descendants > s.descendants) s.newComments = (s.newComments ?? 0) + it.descendants - s.descendants
+      if (countChanged && s.seen && it.descendants > s.descendants) s.newComments = (s.newComments ?? 0) + it.descendants - s.descendants
       if (it.descendants != null) s.descendants = it.descendants
       if (it.title) s.title = it.title
     } else if (scoreChanged || countChanged) changed = true
@@ -250,14 +264,22 @@ onUnmounted(() => {
   <nav class="sortbar">
     Sort:
     <RouterLink v-for="k in sortsFor(feed)" :key="k" :to="sortLink(k)" :class="{ active: current === k }">{{ SORTS[k] }}</RouterLink>
-    <label v-if="feed !== 'jobs'" class="minpoints" title="Hide stories with fewer points than this. Applies to every list.">
-      Min points
-      <input type="number" min="0" step="10" inputmode="numeric" placeholder="0" :value="live.minPoints || ''" @change="setMinPoints($event.target.value)" />
-    </label>
+    <span v-if="live.seenAt" class="show" role="group" aria-label="Which stories to show">
+      Show:
+      <button
+        v-for="(label, key) in SHOWS"
+        :key="key"
+        :class="{ active: live.show === key }"
+        :aria-pressed="live.show === key"
+        :title="key === 'new' ? 'Only stories you have not seen' : key === 'activity' ? 'Unseen stories, and seen ones with new comments' : 'Every story'"
+        @click="setShow(key)"
+      >{{ label }}</button>
+    </span>
   </nav>
 
   <p v-if="error && !hasStories" class="error">{{ error }}</p>
   <p v-else-if="loading" class="muted">Loading…</p>
+  <p v-else-if="!hasStories && show !== 'all'" class="muted">Nothing new here. <a href="#" @click.prevent="setShow('all')">Show all stories</a></p>
   <p v-else-if="!hasStories && feed === 'follows'" class="muted">No stories from what you follow yet.</p>
   <p v-else-if="!hasStories" class="muted">Nothing here yet. The first sync is still loading this list.</p>
 
@@ -265,7 +287,7 @@ onUnmounted(() => {
     <section v-for="pg in pages" :key="pg.page" class="page-block">
       <div class="page-gutter"><span class="page-label" :title="`Page ${pg.page}`">{{ pg.page }}</span></div>
       <TransitionGroup tag="ol" name="flip" class="stories">
-        <li v-for="(s, i) in pg.stories" :key="s.id" class="story" :class="{ flash: flash[s.id], seen: isSeen(s.time), unseen: isUnseen(s.time) }">
+        <li v-for="(s, i) in pg.stories" :key="s.id" class="story" :class="{ flash: flash[s.id], seen: s.seen, unseen: live.seenAt && !s.seen, 'has-new': s.seen && s.newComments }">
           <span v-if="feed !== 'follows'" class="rank" :title="rankTitle(s)">{{ (pg.page - 1) * PAGE_SIZE + i + 1 }}.</span>
           <div class="body">
             <div class="title" :style="titleStyle(s)">
@@ -275,17 +297,17 @@ onUnmounted(() => {
             </div>
             <div class="meta">
               <template v-if="s.type !== 'job'">
-                {{ s.score }} points
+                {{ plural(s.score, 'point') }}
                 <Sparkline v-if="live.sparklines" :data="sparks[s.id]?.score" :current="s.score" kind="points" />
                 by
-                <RouterLink :to="`/user/${s.by}`">{{ s.by }}</RouterLink>
+                <UserName :name="s.by" />
               </template>
               {{ timeAgo(s.time) }}
               <span v-if="s.why" class="why">via {{ s.why.kind === 'user' ? 'following' : 'site' }} {{ s.why.value }}</span>
               <template v-if="s.type !== 'job'">
-                | <RouterLink :to="`/item/${s.id}`">{{ s.descendants ? `${s.descendants} comments` : 'discuss' }}<span v-if="s.newComments" class="new-count"> ({{ s.newComments }} new)</span></RouterLink>
+                | <RouterLink :to="`/item/${s.id}`">{{ s.descendants ? plural(s.descendants, 'comment') : 'discuss' }}<span v-if="s.newComments" class="new-count"> ({{ s.newComments }} new)</span></RouterLink>
                 <Sparkline v-if="live.sparklines && s.descendants" :data="sparks[s.id]?.comments" :current="s.descendants" kind="comments" />
-                <span v-if="live.listKarma && s.descendants && karmas[s.id]" class="karma" :title="karmaTip(karmas[s.id])">
+                <span v-if="live.listKarma && s.descendants && karmas[s.id]?.total" class="karma" :title="karmaTip(karmas[s.id])">
                   · {{ shortNumber(karmas[s.id].total) }}{{ karmas[s.id].known < karmas[s.id].commenters ? '+' : '' }} karma
                 </span>
               </template>

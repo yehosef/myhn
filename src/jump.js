@@ -1,9 +1,9 @@
-// Step between the things posted since the seen mark (rows or comments marked .unseen) on the open page.
+// Step between what is new on the open page: unseen rows and comments, and seen stories with new comments.
 let last = null
 
 /** dir: 1 = next one down, -1 = previous one up. */
 export function jump(dir) {
-  const els = [...document.querySelectorAll('main .unseen')]
+  const els = [...document.querySelectorAll('main .unseen, main .has-new')]
   if (!els.length) return
   const line = (document.querySelector('.topbar')?.offsetHeight ?? 0) + 12 // where a target lands
   const at = els.indexOf(last)

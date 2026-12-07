@@ -1,6 +1,8 @@
 <script setup>
 import ListManager from '../components/ListManager.vue'
 import { mutes } from '../follows.js'
+import { setTitle } from '../text.js'
+setTitle('Muted')
 </script>
 
 <template>
@@ -10,6 +12,6 @@ import { mutes } from '../follows.js'
     :store="mutes"
     placeholder="Mute a username or a site (example.com)"
     button="Mute"
-    empty="Nothing muted. You can also mute from the “mute user” and “mute site” links that show when you hover a story."
+    empty="Nothing muted. You can also mute with the Mute button on a story page or a member’s page."
   />
 </template>

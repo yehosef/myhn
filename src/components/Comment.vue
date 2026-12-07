@@ -1,20 +1,49 @@
 <script setup>
-import { ref, inject, computed } from 'vue'
+import { ref, inject, computed, watch, nextTick } from 'vue'
 import { timeAgo, gapSeconds } from '../api.js'
-import { isSeen } from '../live.js'
 import { countAll, countNew, isNew } from '../tree.js'
 import CommentList from './CommentList.vue'
+import UserName from './UserName.vue'
+import { useRouter } from 'vue-router'
+import { textLink, plural } from '../text.js'
 
 // parent: the story or comment this one replies to, for the time between the two.
 // all: opened by hand in the "only new" view, so show it and everything under it in full.
 const props = defineProps({ node: Object, parent: Object, all: Boolean })
+const router = useRouter()
 const collapsed = ref(false)
 const expanded = ref(false)
 const fresh = inject('freshIds', null)
 const onlyNew = inject('onlyNew', null)
+const since = inject('since', null)
+const mark = computed(() => since?.value ?? 0)
 
 // In the "only new" view an older comment is there as context for a newer reply: show its first lines.
-const clamped = computed(() => !!onlyNew?.value && !props.all && !expanded.value && !isNew(props.node))
+const context = computed(() => !!onlyNew?.value && !props.all && !expanded.value && !isNew(props.node, mark.value))
+// Only text that is longer than the shortened height gets cut and offers "show all".
+const textEl = ref(null)
+const long = ref(false)
+watch(
+  [context, textEl],
+  () => nextTick(() => {
+    const el = textEl.value
+    if (el) long.value = el.scrollHeight > parseFloat(getComputedStyle(el).fontSize) * 2.9 + 4
+  }),
+  { immediate: true },
+)
+const clamped = computed(() => context.value && long.value)
+
+// A click on shortened text opens it; once open, links in it behave as links.
+function onText(event) {
+  if (clamped.value) {
+    event.preventDefault()
+    expanded.value = true
+  } else textLink(event, router)
+}
+const toggleLabel = computed(() => {
+  const n = countAll(props.node)
+  return `${collapsed.value ? 'Expand' : 'Collapse'} comment by ${props.node.by ?? 'unknown'}${n ? ` and ${plural(n, 'reply', 'replies')}` : ''}`
+})
 
 const after = computed(() => {
   const p = props.parent
@@ -26,17 +55,21 @@ const after = computed(() => {
 
 <template>
   <li class="comment" :class="{ fresh: fresh?.has(node.id) }">
-    <div class="self" :class="{ seen: isSeen(node.time), unseen: isNew(node) }">
+    <div class="self" :class="{ seen: mark > 0 && node.time <= mark, unseen: isNew(node, mark) }">
       <div class="meta">
-        <button class="toggle" @click="collapsed = !collapsed">[{{ collapsed ? '+' : '–' }}]</button>
-        <RouterLink v-if="node.by" :to="`/user/${node.by}`">{{ node.by }}</RouterLink>
+        <button class="toggle" :aria-expanded="!collapsed" :aria-label="toggleLabel" @click="collapsed = !collapsed">[{{ collapsed ? '+' : '–' }}]</button>
+        <UserName v-if="node.by" :name="node.by" />
         <span v-else>{{ node.dead ? '[flagged]' : '[deleted]' }}</span>
         {{ timeAgo(node.time) }}
         <span v-if="after" class="after" :title="after.title">· {{ after.text }} after</span>
-        <span v-if="collapsed && node.children.length" class="muted">({{ countAll(node) }} hidden<span v-if="countNew(node)" class="new-count">, {{ countNew(node) }} new</span>)</span>
+        <a v-if="node.by" class="reply" :href="`https://news.ycombinator.com/reply?id=${node.id}`" target="_blank" rel="noopener">reply on HN</a>
+        <span v-if="collapsed && node.children.length" class="muted">({{ countAll(node) }} hidden<span v-if="countNew(node, mark)" class="new-count">, {{ countNew(node, mark) }} new</span>)</span>
       </div>
       <template v-if="!collapsed">
-        <div v-if="node.text" class="text" :class="{ clamp: clamped }" :title="clamped ? 'Click to read it all' : null" @click="clamped && (expanded = true)" v-html="node.text"></div>
+        <template v-if="node.text">
+          <div ref="textEl" class="text" :class="{ clamp: clamped }" :title="clamped ? 'Click to read it all' : null" @click="onText" v-html="node.text"></div>
+          <button v-if="clamped" class="more" @click="expanded = true">show all</button>
+        </template>
         <p v-else class="muted">{{ node.dead ? '[flagged]' : '[deleted]' }}</p>
       </template>
     </div>

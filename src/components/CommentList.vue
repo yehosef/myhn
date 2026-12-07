@@ -8,13 +8,14 @@ import { hasNew, countAll } from '../tree.js'
 // all: this branch was opened by hand, so nothing below it is folded.
 const props = defineProps({ nodes: Array, parent: Object, all: Boolean })
 const onlyNew = inject('onlyNew', null)
+const since = inject('since', null)
 const revealed = ref(new Set())
 
 const rows = computed(() => {
   const out = []
   for (const node of props.nodes) {
     const open = revealed.value.has(node.id)
-    if (!onlyNew?.value || props.all || open || hasNew(node)) {
+    if (!onlyNew?.value || props.all || open || hasNew(node, since?.value ?? 0)) {
       out.push({ key: node.id, node, open: props.all || open })
       continue
     }

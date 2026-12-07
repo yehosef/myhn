@@ -95,6 +95,9 @@ CREATE TABLE IF NOT EXISTS summaries (
 -- Karma of people who commented, for a story's combined "comment karma". Refreshed after a day.
 CREATE TABLE IF NOT EXISTS karma (id VARCHAR PRIMARY KEY, karma INTEGER, fetched_at BIGINT NOT NULL);
 
+-- Story pages the reader has opened: last time and the visit before it (unix seconds).
+CREATE TABLE IF NOT EXISTS opened (item_id INTEGER PRIMARY KEY, opened_at BIGINT NOT NULL, prev_at BIGINT NOT NULL);
+
 -- Users and sites hidden from story lists. Same shape as follows.
 CREATE TABLE IF NOT EXISTS mutes (
   kind VARCHAR NOT NULL, value VARCHAR NOT NULL, created_at BIGINT NOT NULL,

@@ -7,9 +7,9 @@ import { hub } from './hub.js'
 import { summaryState, startSummary } from './summary.js'
 import { listFollows, addFollow, removeFollow, followsPage, parseTarget } from './follows.js'
 import { listMutes, addMute, removeMute, mutedFilter } from './mutes.js'
-import { getSeen, setSeen, withNewComments } from './seen.js'
+import { getSeen, setSeen, recordOpen, annotate, SHOW } from './seen.js'
 import { sparks, MAX_IDS } from './spark.js'
-import { commentKarma, listKarma } from './karma.js'
+import { commentKarma, listKarma, karmaOf, person } from './karma.js'
 import { start, getStatus, getItemNow, ensureItems, fetchUserNow, enqueue, FEEDS, RANK_HISTORY_FEEDS } from './sync.js'
 
 const PORT = Number(process.env.PORT || 9001)
@@ -17,7 +17,7 @@ const HOST = process.env.HN_HOST || '127.0.0.1' // this computer only; the reade
 // A request must be addressed to this computer by name. A web page that points its own domain at
 // 127.0.0.1 (DNS rebinding) still sends that domain, and is turned away.
 const OWN_NAMES = new Set(['localhost', '127.0.0.1', '[::1]'])
-const DIST = fileURLToPath(new URL('../dist', import.meta.url))
+const DIST = process.env.HN_DIST || fileURLToPath(new URL('../dist', import.meta.url))
 const PAGE_SIZE = 30
 const USER_TTL = 3_600_000
 
@@ -86,54 +86,67 @@ const SORTS = {
 const MAX_PAGES = 40
 const pagesOf = (page, chunks) => chunks.map((c, i) => ({ page: page + i, ...c }))
 
-async function feedPage(feed, page, sort = 'rank', min = 0, count = 1) {
+// show: 'new' or 'activity' (see seen.js) leaves out the rest. keep: ids already on the reader's screen,
+// which stay even if they no longer qualify, so a row does not vanish after being opened.
+async function feedPage(feed, page, sort = 'rank', count = 1, show = null, keep = new Set()) {
   const row = await get('SELECT ids, updated_at FROM feeds WHERE feed = $feed', { feed })
   if (!row) return { feed, pageSize: PAGE_SIZE, sort, total: 0, updatedAt: 0, pages: [{ page, ids: [], stories: [] }] }
   const ranking = JSON.parse(row.ids)
   const rankOf = new Map(ranking.map((id, i) => [id, i + 1]))
   const offset = (page - 1) * PAGE_SIZE
   const span = count * PAGE_SIZE
-  let idChunks // ids per page, in display order
+  const live = (r) => !r.dead && !r.deleted
   let rows
   let total = ranking.length
   const muted = await mutedFilter()
-  if (feed === 'jobs') min = 0 // jobs have no points
-  if (SORTS[sort] || muted.active || min > 0) {
+  const wanted = SHOW[show]
+  if (SORTS[sort] || muted.active || wanted) {
     // Sorting and filtering need every item of the list (at most 500, normally all stored already).
     await ensureItems(ranking, { timeoutMs: 8000 })
-    const all500 = (await rowsByIds(ranking)).filter((r) => !r.dead && !r.deleted && !muted(r) && (r.score ?? 0) >= min)
-    all500.sort((a, b) => (SORTS[sort]?.(a, b) || 0) || rankOf.get(a.id) - rankOf.get(b.id))
-    total = all500.length
-    rows = all500.slice(offset, offset + span)
+    let list = (await rowsByIds(ranking)).filter((r) => live(r) && !muted(r)).map(pub)
+    if (wanted) list = (await annotate(list, feed)).filter((s) => wanted(s) || keep.has(s.id))
+    list.sort((a, b) => (SORTS[sort]?.(a, b) || 0) || rankOf.get(a.id) - rankOf.get(b.id))
+    total = list.length
+    rows = list.slice(offset, offset + span)
   } else {
     const ids = ranking.slice(offset, offset + span)
     await ensureItems(ids, { timeoutMs: 5000 })
-    rows = await rowsByIds(ids)
-    const byId = new Map(rows.map((r) => [r.id, r]))
+    const byId = new Map((await rowsByIds(ids)).map((r) => [r.id, pub(r)]))
     rows = ids.map((id) => byId.get(id)).filter(Boolean)
   }
-  const pageIds = rows.map((r) => r.id)
-  const trends = await trendFor(feed, pageIds, rankOf)
-  const make = (r) => ({ ...pub(r), rank: rankOf.get(r.id), ...(trends.get(r.id) ?? {}) })
-  const live = (r) => !r.dead && !r.deleted
+  const trends = await trendFor(feed, rows.map((r) => r.id), rankOf)
   const chunks = []
   for (let i = 0; i < count; i++) {
     const part = rows.slice(i * PAGE_SIZE, (i + 1) * PAGE_SIZE)
-    chunks.push({ ids: part.map((r) => r.id), stories: part.filter(live).map(make) })
+    const stories = part.filter(live).map((r) => ({ ...r, rank: rankOf.get(r.id), ...(trends.get(r.id) ?? {}) }))
+    chunks.push({ ids: part.map((r) => r.id), stories })
   }
-  await withNewComments(chunks.flatMap((c) => c.stories))
+  await annotate(chunks.flatMap((c) => c.stories), feed)
   return { feed, pageSize: PAGE_SIZE, sort, total, updatedAt: row.updated_at, pages: pagesOf(page, chunks) }
 }
 
 // Followed users and domains, newest stories first. Each story says which follow brought it in.
-async function followsFeed(page, sort, min, count = 1) {
-  const { total, rows } = await followsPage(page, PAGE_SIZE, sort, min, count)
+const FOLLOWS_FILTER_LIMIT = 2000 // "Show new" looks this far down the list
+async function followsFeed(page, sort, count = 1, show = null, keep = new Set()) {
+  const story = (r) => ({ ...pub(r), why: { kind: r.why_kind, value: r.why_value } })
+  const wanted = SHOW[show]
+  let total
+  let stories
+  if (wanted) {
+    const { rows } = await followsPage(1, FOLLOWS_FILTER_LIMIT, sort)
+    const list = (await annotate(rows.map(story))).filter((s) => wanted(s) || keep.has(s.id))
+    total = list.length
+    stories = list.slice((page - 1) * PAGE_SIZE, (page - 1 + count) * PAGE_SIZE)
+  } else {
+    const found = await followsPage(page, PAGE_SIZE, sort, count)
+    total = found.total
+    stories = await annotate(found.rows.map(story))
+  }
   const chunks = []
   for (let i = 0; i < count; i++) {
-    const part = rows.slice(i * PAGE_SIZE, (i + 1) * PAGE_SIZE)
-    chunks.push({ ids: part.map((r) => r.id), stories: part.map((r) => ({ ...pub(r), why: { kind: r.why_kind, value: r.why_value } })) })
+    const part = stories.slice(i * PAGE_SIZE, (i + 1) * PAGE_SIZE)
+    chunks.push({ ids: part.map((s) => s.id), stories: part })
   }
-  await withNewComments(chunks.flatMap((c) => c.stories))
   return { feed: 'follows', pageSize: PAGE_SIZE, sort, total, updatedAt: Date.now(), pages: pagesOf(page, chunks) }
 }
 
@@ -249,7 +262,7 @@ async function userPage(id) {
     .map((i) => byId.get(i))
     .filter((r) => r && r.type === 'story' && r.title && !r.dead && !r.deleted) // HN serves bare stubs for removed stories
     .map(pub)
-  await withNewComments(stories)
+  await annotate(stories)
   return { id: u.id, created: u.created, karma: u.karma, about: u.about, submittedCount: submitted.length, stories }
 }
 
@@ -273,7 +286,7 @@ const idsParam = (url) =>
     .slice(0, MAX_IDS)
 const pageParam = (url) => Math.max(1, Number(url.searchParams.get('page')) || 1)
 const countParam = (url) => Math.min(MAX_PAGES, Math.max(1, Number(url.searchParams.get('pages')) || 1))
-const minParam = (url) => Math.max(0, Math.floor(Number(url.searchParams.get('min')) || 0))
+const keepParam = (url) => new Set((url.searchParams.get('keep') ?? '').split(',').slice(0, MAX_IDS).map(Number))
 
 // GET lists; POST adds and DELETE removes, both only from this computer.
 async function listApi(req, server, { list, add, remove }) {
@@ -328,19 +341,31 @@ async function api(req, url, server) {
     const body = await req.json().catch(() => ({}))
     return json(await setSeen(body.at))
   }
+  if (p === '/api/opened') {
+    if (req.method !== 'POST') return json({ error: 'method not allowed' }, 405)
+    if (!localOnly(req, server)) return json({ error: 'This can only be changed from the computer running the reader' }, 403)
+    const id = Number((await req.json().catch(() => ({}))).id)
+    if (!Number.isInteger(id) || id <= 0 || id >= 2 ** 31) return json({ error: 'id required' }, 400)
+    return json(await recordOpen(id))
+  }
   if (p === '/api/spark') return json(await sparks(idsParam(url)))
   if (p === '/api/karma') return json(await listKarma(idsParam(url)))
+  if (p === '/api/people') return json(await karmaOf((url.searchParams.get('names') ?? '').split(',')))
+  if (p === '/api/person') {
+    const found = await person(url.searchParams.get('name') ?? '')
+    return found ? json(found) : json({ error: 'not found' }, 404)
+  }
   if (p === '/api/follows') return listApi(req, server, { list: listFollows, add: addFollow, remove: removeFollow })
   if (p === '/api/mutes') return listApi(req, server, { list: listMutes, add: addMute, remove: removeMute })
   if (p === '/api/feed/follows') {
     const sort = url.searchParams.get('sort')
-    return json(await followsFeed(pageParam(url), SORTS[sort] ? sort : 'new', minParam(url), countParam(url)))
+    return json(await followsFeed(pageParam(url), SORTS[sort] ? sort : 'new', countParam(url), url.searchParams.get('show'), keepParam(url)))
   }
   if ((m = p.match(/^\/api\/feed\/(\w+)$/))) {
     if (!FEEDS[m[1]]) return json({ error: 'unknown feed' }, 404)
-    const page = Math.max(1, Number(url.searchParams.get('page')) || 1)
     const sort = url.searchParams.get('sort')
-    return json(await feedPage(m[1], page, SORTS[sort] ? sort : 'rank', minParam(url), countParam(url)))
+    const show = url.searchParams.get('show')
+    return json(await feedPage(m[1], pageParam(url), SORTS[sort] ? sort : 'rank', countParam(url), show, keepParam(url)))
   }
   if ((m = p.match(/^\/api\/item\/(\d+)\/summary$/))) {
     const id = Number(m[1])

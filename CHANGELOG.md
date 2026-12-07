@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.13.0 — 2026-12-08
+- "Seen" is more accurate: in Top, Best, Ask and Show a story is dimmed by "Mark all as seen" only if
+  it was in that list then. Opening a story's page marks it seen, and its new comments are counted
+  from your last visit. The arrows also stop at stories with new comments.
+- Story lists have a "Show" choice: All, New stories, Anything new. The Min points box is gone.
+- Member names carry their karma, like "antirez (32k)", with more on hover ("Karma by names" in the
+  gear menu switches it off).
+- "on HN" and "reply on HN" links; HN links inside comments stay in the reader and other links open
+  in a new tab.
+- Fixes: the header no longer covers the page number at mid widths, switches show a focus outline,
+  comment buttons are labelled and shortened comments open from the keyboard, "1 point" wording,
+  tab titles name the page.
+  Deploy target: local pm2 app `hn-reader` on port 9001 (needs `bun run build` and `pm2 restart hn-reader`).
+
 ## 0.12.2 — 2026-12-08
 - The reader answers only this computer: other devices on the network can no longer open it
   (set `HN_HOST` to change), and web pages that disguise themselves as it are turned away.

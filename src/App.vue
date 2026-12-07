@@ -2,7 +2,7 @@
 import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
 import { FEEDS, agoSeconds, timeAgo } from './api.js'
 import { jump } from './jump.js'
-import { live, setAuto, setSizeByScore, setTrendColors, setSparklines, setListKarma, setSeen } from './live.js'
+import { live, setAuto, setSizeByScore, setTrendColors, setSparklines, setListKarma, setNameKarma, setSeen } from './live.js'
 
 // Header shows only a colored circle; the state and details appear when hovering it.
 const indicator = computed(() => {
@@ -71,7 +71,7 @@ async function markSeen(at) {
   }
 }
 const seenTip = computed(() =>
-  live.seenAt ? `Marked ${timeAgo(live.seenAt)}. Anything posted before that is dimmed.` : 'Dim every story and comment posted up to now',
+  live.seenAt ? `Marked ${timeAgo(live.seenAt)}. Stories that were in a list then, and comments posted before it, are dimmed.` : 'Dim what is in the lists and every comment posted up to now',
 )
 </script>
 
@@ -125,6 +125,11 @@ const seenTip = computed(() =>
             <input type="checkbox" :checked="live.listKarma" @change="setListKarma($event.target.checked)" />
             <span class="track"></span>
             <span class="switch-label">Comment karma</span>
+          </label>
+          <label class="switch" title="Each member's karma in brackets after their name. Hover a name for more.">
+            <input type="checkbox" :checked="live.nameKarma" @change="setNameKarma($event.target.checked)" />
+            <span class="track"></span>
+            <span class="switch-label">Karma by names</span>
           </label>
         </div>
       </div>

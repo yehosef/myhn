@@ -79,7 +79,7 @@ main { max-width: 900px; margin: 0 auto; padding: 12px 16px 48px; }
 .switch .track::after { content: ''; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: #fff; transition: transform 0.2s; }
 .switch input:checked + .track { background: #1a9c3f; }
 .switch input:checked + .track::after { transform: translateX(14px); }
-.switch input:focus-visible + .track { outline: 2px solid #fff; outline-offset: 2px; }
+.switch input:focus-visible + .track { outline: 2px solid #1a1a1a; outline-offset: 2px; }
 
 /* live indicator: green or red circle, with a ring that fills until the next HN update is due */
 .live { position: relative; display: flex; }
@@ -204,9 +204,12 @@ main { max-width: 900px; margin: 0 auto; padding: 12px 16px 48px; }
 .sortbar a.active { color: #a34400; font-weight: bold; }
 .comment .after { color: var(--muted); }
 
-/* min points, mute links, muted page */
-.minpoints { margin-left: auto; display: flex; align-items: center; gap: 6px; }
-.minpoints input { width: 64px; padding: 1px 4px; font: inherit; border: 1px solid #ccc; border-radius: 3px; background: #fff; }
+/* "Show" choice on lists, muted page */
+.show { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.show button { font: inherit; padding: 1px 8px; cursor: pointer; border: 1px solid transparent; border-radius: 10px; background: none; color: var(--muted); }
+.show button:hover { text-decoration: underline; }
+.show button.active { color: #a34400; font-weight: bold; border-color: var(--accent); background: #fff; }
+.story .title a:visited { color: var(--muted); }
 .page-title { font-size: 18px; font-weight: normal; margin: 8px 0 4px; }
 .topbar nav a.quiet { opacity: 0.75; font-weight: normal; }
 
@@ -225,7 +228,7 @@ main { max-width: 900px; margin: 0 auto; padding: 12px 16px 48px; }
 .history .axis-comments { fill: #23767a; }
 
 /* narrow screens: the list links get their own scrollable row under the buttons */
-@media (max-width: 760px) {
+@media (max-width: 900px) {
   .topbar { flex-wrap: wrap; gap: 6px 12px; padding: 7px 12px; }
   .topbar nav { order: 1; flex: 1 0 100%; flex-wrap: nowrap; gap: 0; font-size: 13px; overflow-x: auto; scrollbar-width: none; }
   .page-label { top: 66px; }
@@ -245,3 +248,16 @@ main { max-width: 900px; margin: 0 auto; padding: 12px 16px 48px; }
 .spark path { fill: none; stroke-width: 1.2; stroke-linejoin: round; stroke-linecap: round; }
 .spark.points path { stroke: var(--accent); }
 .spark.comments path { stroke: #319795; }
+
+/* member names: karma and hover card */
+.who { position: relative; display: inline-block; }
+.who-karma { color: var(--muted); }
+.who-card {
+  position: absolute; top: 100%; left: 0; z-index: 5; display: flex; flex-direction: column; gap: 2px;
+  padding: 7px 10px; white-space: nowrap; font-size: 11px; font-weight: normal; line-height: 1.5; color: var(--fg);
+  background: #fff; border: 1px solid #e3e3d8; border-radius: 6px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+}
+/* a dimmed comment would dim its card too */
+.comment > .self.seen:has(.who-card) { opacity: 1; }
+.comment .reply { margin-left: 8px; color: var(--muted); }
+.comment .toggle { margin-right: 5px; }
