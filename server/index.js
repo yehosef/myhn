@@ -9,6 +9,7 @@ import { listFollows, addFollow, removeFollow, followsPage, parseTarget } from '
 import { listMutes, addMute, removeMute, mutedFilter } from './mutes.js'
 import { getSeen, setSeen, withNewComments } from './seen.js'
 import { sparks, MAX_IDS } from './spark.js'
+import { commentKarma } from './karma.js'
 import { start, getStatus, getItemNow, ensureItems, fetchUserNow, enqueue, FEEDS, RANK_HISTORY_FEEDS } from './sync.js'
 
 const PORT = Number(process.env.PORT || 9001)
@@ -343,6 +344,7 @@ async function api(req, url, server) {
       return json({ error: e.message }, 400)
     }
   }
+  if ((m = p.match(/^\/api\/item\/(\d+)\/karma$/))) return json(await commentKarma(Number(m[1])))
   if ((m = p.match(/^\/api\/item\/(\d+)\/history$/))) {
     const h = await itemHistory(Number(m[1]))
     return h ? json(h) : json({ error: 'not found' }, 404)

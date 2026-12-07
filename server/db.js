@@ -92,6 +92,9 @@ CREATE TABLE IF NOT EXISTS summaries (
   cost_usd DOUBLE, seconds DOUBLE, created_at BIGINT NOT NULL
 );
 
+-- Karma of people who commented, for a story's combined "comment karma". Refreshed after a day.
+CREATE TABLE IF NOT EXISTS karma (id VARCHAR PRIMARY KEY, karma INTEGER, fetched_at BIGINT NOT NULL);
+
 -- Users and sites hidden from story lists. Same shape as follows.
 CREATE TABLE IF NOT EXISTS mutes (
   kind VARCHAR NOT NULL, value VARCHAR NOT NULL, created_at BIGINT NOT NULL,

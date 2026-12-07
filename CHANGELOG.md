@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.11.0 — 2026-12-07
+- Story pages show "comment karma": the combined karma of everyone who commented, each person counted
+  once, with the number of people. A "+" means some are still being looked up.
+  Deploy target: local pm2 app `hn-reader` on port 9001 (needs `bun run build` and `pm2 restart hn-reader`).
+
 ## 0.10.0 — 2026-12-07
 - Story lists show a small line next to the points (orange) and the comment count (teal): growth from
   posting until now (left out when too little of that time was recorded). Switch them off with "Sparklines" in the gear menu.

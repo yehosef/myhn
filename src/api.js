@@ -42,6 +42,7 @@ export const startSummary = (id, force = false) => post(`/item/${id}/summary`, {
 // pages: how many consecutive pages to return from `page`; the result is { pages: [{ page, ids, stories }], total, ... }.
 export const fetchFeed = (feed, page, sort, min = 0, pages = 1) => get(`/feed/${feed}?page=${page}&pages=${pages}&sort=${sort}&min=${min}`)
 export const fetchItem = (id) => get(`/item/${id}`) // item with its nested comment tree
+export const fetchKarma = (id) => get(`/item/${id}/karma`) // { total, commenters, known }
 export const fetchHistory = (id) => get(`/item/${id}/history`)
 export const fetchUser = (id) => get(`/user/${encodeURIComponent(id)}`)
 

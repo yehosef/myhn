@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed, provide, onUnmounted, watch } from 'vue'
-import { fetchItem, domain, timeAgo } from '../api.js'
+import { fetchItem, fetchKarma, domain, timeAgo } from '../api.js'
 import { live, onBatch, setOnlyNew } from '../live.js'
 import CommentList from '../components/CommentList.vue'
 import { countNew } from '../tree.js'
@@ -30,6 +30,26 @@ const older = computed(() => !!item.value && !!live.seenAt && item.value.time <=
 const newCount = computed(() => (older.value ? countNew(item.value) : 0))
 provide('onlyNew', computed(() => live.onlyNew && older.value))
 
+// Combined karma of the commenters. Asked for after the comments are in, since it counts stored ones.
+const karma = ref(null)
+let karmaBusy = false
+let karmaTimer = null
+let karmaTries = 0
+async function loadKarma() {
+  if (karmaBusy) return
+  karmaBusy = true
+  try {
+    karma.value = await fetchKarma(Number(props.id))
+    // A big thread seen for the first time takes more than one round.
+    clearTimeout(karmaTimer)
+    if (karma.value.known < karma.value.commenters && karmaTries++ < 10) karmaTimer = setTimeout(loadKarma, 1000)
+  } catch {
+    // Leave the last value; the next refresh asks again.
+  } finally {
+    karmaBusy = false
+  }
+}
+
 let known = null
 async function load({ highlight = false } = {}) {
   try {
@@ -44,6 +64,7 @@ async function load({ highlight = false } = {}) {
     }
     known = ids
     item.value = tree
+    loadKarma()
     waiting.value = false
     refresh.value++
   } catch (e) {
@@ -76,6 +97,7 @@ const off = onBatch((b) => {
 onUnmounted(() => {
   off()
   clearTimeout(timer)
+  clearTimeout(karmaTimer)
 })
 </script>
 
@@ -98,6 +120,10 @@ onUnmounted(() => {
       <ListToggle v-if="item.by" :store="mutes" kind="user" :value="item.by" off="Mute" on="Muted" tip="Hide stories from" />
       {{ timeAgo(item.time) }}
       <template v-if="item.descendants != null">| {{ item.descendants }} comments<span v-if="newCount" class="new-count"> ({{ newCount }} new)</span></template>
+      <span v-if="karma?.commenters" :title="`Combined karma of the ${karma.commenters} people who commented, each counted once${karma.known < karma.commenters ? ` (${karma.known} looked up so far)` : ''}`">
+        | comment karma {{ karma.total.toLocaleString() }}{{ karma.known < karma.commenters ? '+' : '' }}
+        <span class="muted">({{ karma.commenters.toLocaleString() }} {{ karma.commenters === 1 ? 'person' : 'people' }})</span>
+      </span>
     </div>
     <Summary v-if="item.url" :id="item.id" />
     <div v-if="item.text" class="text" v-html="item.text"></div>
