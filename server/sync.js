@@ -27,6 +27,7 @@ const WATCHDOG_MS = 60_000 // no bytes (keep-alives included) for this long -> r
 const FEED_DEBOUNCE_MS = 500
 const RECONCILE_MS = 5 * 60_000 // refetch every listed story and re-check comment trees
 const MAXITEM_POLL_MS = 5_000
+const SLOW_RETRY_MS = 60_000 // a new item that keeps failing
 const START_LOOKBACK = 3_000 // on a fresh database, start scanning this many ids behind maxitem
 const MAX_CATCHUP = 100_000 // after downtime, scan at most this many ids
 const HISTORY_DAYS = Number(process.env.HN_HISTORY_DAYS || 0) // 0 = keep forever
@@ -59,6 +60,10 @@ const streams = new Map() // name -> { connected, lastSeen, everConnected, ctrl 
 const feeds = {} // feed -> number[]
 let remoteMax = 0
 let scanned = 0 // highest id handed to the queue by the maxitem scan
+// Ids the scan queued that are not stored yet, in ascending order. The bookmark saved for the next start
+// (meta 'scanned') stays just below the oldest of them, so a restart fetches whatever was still waiting.
+const pending = new Set()
+let bookmark = 0
 let itemCount = 0
 let localMax = 0
 let lastChangeAt = 0
@@ -128,7 +133,11 @@ async function fetchOne({ id, crawl, p }) {
     const n = (nullRetries.get(id) ?? 0) + 1
     nullRetries.set(id, n)
     if (n <= 3) setTimeout(() => enqueue(id, p, crawl), 2000 * n)
-    else log('give up on item', id, e.message)
+    else if (pending.has(id)) {
+      // A new item is never dropped: keep trying, slowly.
+      if (n === 4) log('item keeps failing, retrying every minute', id, e.message)
+      setTimeout(() => enqueue(id, p, crawl), SLOW_RETRY_MS)
+    } else log('give up on item', id, e.message)
   } finally {
     inflight.delete(id)
     const d = dirty.get(id)
@@ -156,8 +165,10 @@ async function flush() {
       const batch = results.splice(0, FLUSH_ROWS)
       try {
         await applyBatch(batch)
+        await saveBookmark()
       } catch (e) {
         log('flush failed', e)
+        for (const { id } of batch) if (pending.has(id)) setTimeout(() => enqueue(id, 1), SLOW_RETRY_MS)
       }
     }
   } finally {
@@ -277,6 +288,7 @@ async function applyBatchLocked(batch) {
       const n = (nullRetries.get(id) ?? 0) + 1
       nullRetries.set(id, n)
       if (n <= 3 && id > remoteMax - 200) setTimeout(() => enqueue(id, 1), 3000)
+      else pending.delete(id) // HN has nothing under this id; do not hold the bookmark for it
       continue
     }
     nullRetries.delete(id)
@@ -312,6 +324,7 @@ async function applyBatchLocked(batch) {
     for (const w of fullRows) if (w.id > localMax) localMax = w.id
   }
   if (volatileRows.length) await updateVolatile(volatileRows)
+  for (const id of fetched.keys()) pending.delete(id) // stored
   if (changeRows.length) {
     await run(
       `INSERT INTO hist.changes (ts,kind,id,field,old_value,new_value) VALUES ${placeholders(changeRows.length, 6)}`,
@@ -583,20 +596,37 @@ async function onUpdates(msg) {
 
 // ---------------------------------------------------------------- maxitem scan
 
+function saveBookmark() {
+  const oldest = pending.values().next().value
+  const next = oldest === undefined ? scanned : oldest - 1
+  if (next <= bookmark) return
+  const prev = bookmark
+  bookmark = next
+  return meta.set('scanned', next).catch((e) => {
+    bookmark = prev
+    throw e
+  })
+}
+
 async function scanMaxItem() {
   try {
     remoteMax = await getJSON('maxitem')
+    let stored = null // on the first scan after a start: ids already saved, which need no second fetch
     if (!scanned) {
-      const stored = Number(await meta.get('scanned')) || 0
-      const base = stored || remoteMax - START_LOOKBACK
+      const saved = Number(await meta.get('scanned')) || 0
+      const base = saved || remoteMax - START_LOOKBACK
       scanned = Math.max(base, remoteMax - MAX_CATCHUP)
-      if (stored && remoteMax - stored > MAX_CATCHUP) log(`downtime gap ${remoteMax - stored} ids; scanning last ${MAX_CATCHUP} only`)
+      if (saved && remoteMax - saved > MAX_CATCHUP) log(`downtime gap ${remoteMax - saved} ids; scanning last ${MAX_CATCHUP} only`)
+      const have = await wall('SELECT id FROM items WHERE id > $from AND id <= $to', { from: scanned, to: remoteMax })
+      stored = new Set(have.map((r) => r.id))
     }
-    if (remoteMax > scanned) {
-      for (let id = scanned + 1; id <= remoteMax; id++) enqueue(id, 1)
-      scanned = remoteMax
-      await meta.set('scanned', scanned)
+    for (let id = scanned + 1; id <= remoteMax; id++) {
+      if (stored?.has(id)) continue
+      pending.add(id)
+      enqueue(id, 1)
     }
+    scanned = Math.max(scanned, remoteMax)
+    await saveBookmark()
   } catch (e) {
     log('maxitem', e.message)
   }

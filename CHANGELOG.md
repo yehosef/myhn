@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.12.1 — 2026-12-07
+- Restarting the reader while it is still catching up no longer skips new stories and comments. A new
+  item that keeps failing to download is retried every minute instead of being dropped.
+  Deploy target: local pm2 app `hn-reader` on port 9001 (needs `pm2 restart hn-reader`).
+
 ## 0.12.0 — 2026-12-07
 - Story lists show the commenters' combined karma after the comment count. People not yet known are
   looked up in the background; a "+" marks a total still filling in. "Comment karma" in the gear menu
