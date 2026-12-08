@@ -24,7 +24,7 @@ export async function addFollow(kind, value) {
   if (kind === 'user') {
     // Confirms the user exists and stores their recent submissions so their stories show up at once.
     await fetchUserNow(value)
-    const u = (await all('SELECT id, submitted FROM users WHERE lower(id) = lower($id)', { id: value }))[0]
+    const u = (await all('SELECT id, submitted FROM users WHERE lower(id) = lower($id) AND fetched_at > 0', { id: value }))[0]
     if (u) {
       value = u.id
       ensureItems(JSON.parse(u.submitted ?? '[]').slice(0, 100), { timeoutMs: 20_000 }).catch(() => {})

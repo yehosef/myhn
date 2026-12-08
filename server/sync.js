@@ -32,6 +32,7 @@ const SLOW_RETRY_MS = 60_000 // a new or recent item that keeps failing
 // time away, everything posted since three hours before we lost touch is fetched again.
 const EDIT_WINDOW_MS = 3 * 3_600_000
 const MAX_REFRESH = 40_000
+const REREAD_CHUNK = 2_000 // imported items queued at a time
 const ALIVE_MS = 60_000 // how often "still connected" is written down for the next start
 const START_LOOKBACK = 3_000 // on a fresh database, start scanning this many ids behind maxitem
 const MAX_CATCHUP = 100_000 // after downtime, scan at most this many ids
@@ -319,6 +320,7 @@ async function applyBatchLocked(batch) {
     const d = diffItem(old, n, ts)
     if (d.write) (d.heavy ? fullRows : volatileRows).push({ ...n, first_seen: old?.first_seen ?? ts, fetched_at: ts })
     for (const c of d.changes) {
+      if ((c.old ?? '') === '' && (c.new ?? '') === '') continue
       changeRows.push([ts, 'item', String(id), c.field, c.old == null ? null : String(c.old), c.new == null ? null : String(c.new)])
     }
     applied.push({ n, created: d.created, changes: d.changes, crawl })
@@ -375,6 +377,9 @@ async function applyBatchLocked(batch) {
     }
   }
 
+  const newReplies = applied.filter((a) => a.created && a.n.type === 'comment').map((a) => a.n.id)
+  if (newReplies.length) await refetchUnlisted(1, `AND c.id ${IN_IDS}`, { ids: json(newReplies) })
+
   return applied.filter((a) => a.crawl).map((a) => a.n.id)
 }
 
@@ -384,6 +389,19 @@ setInterval(() => {
   outbox = { items: [], roots: new Set(), created: 0, fresh: 0, comments: 0 }
   hub.send('batch', { ts: now(), items: o.items, roots: [...o.roots], created: o.created, fresh: o.fresh, comments: o.comments })
 }, 500)
+
+// A reply is shown only through its parent's reply list, and HN's update notices do not always name the
+// parent. Fetch again every parent that is missing one of the replies stored here.
+async function refetchUnlisted(priority, where = '', params = {}) {
+  const rows = await wall(
+    `SELECT DISTINCT p.id FROM items c JOIN items p ON p.id = c.parent
+     WHERE c.type = 'comment' AND NOT c.dead AND NOT c.deleted
+       AND NOT coalesce(list_contains(CAST(p.kids AS INTEGER[]), c.id), false) ${where}`,
+    params,
+  )
+  for (const { id } of rows) enqueue(id, priority)
+  return rows.length
+}
 
 // Queue every kid under `startIds` that is not stored yet, level by level (stored kids are descended
 // into without any network).
@@ -420,10 +438,10 @@ export async function fetchUserNow(id) {
     about: u.about ?? null,
     submitted: u.submitted?.length ? json(u.submitted) : null,
   }
-  const old = (await wall('SELECT karma, about FROM users WHERE id = $id', { id: u.id }))[0]
-  await run('INSERT OR REPLACE INTO users VALUES ($id,$created,$karma,$about,$submitted,$ts)', { id: u.id, ...next, ts })
+  const old = (await wall('SELECT karma, about, fetched_at FROM users WHERE id = $id', { id: u.id }))[0]
+  await run('INSERT OR REPLACE INTO users VALUES ($id,$created,$karma,$about,$submitted,$ts,$ts)', { id: u.id, ...next, ts })
   const changes = []
-  if (!old) changes.push(['created', null, next.karma])
+  if (!old?.fetched_at) changes.push(['created', null, next.karma]) // first full profile
   else {
     if (old.karma !== next.karma) changes.push(['karma', old.karma, next.karma])
     if (old.about !== next.about) changes.push(['about', old.about, next.about])
@@ -514,6 +532,38 @@ async function reconcile(reason) {
   log('reconcile:', reason)
   await Promise.all(Object.keys(FEEDS).map(refreshFeed))
   for (const id of allListedIds()) enqueue(id, reason === 'reconnect' ? 0 : 2, true)
+  // Again for recent replies, in case the parent was read before HN had listed them.
+  await refetchUnlisted(2, 'AND c.first_seen > $since', { since: now() - 2 * RECONCILE_MS }).catch((e) => log('reply check failed', e.message))
+}
+
+// Rows imported from an older copy (first_seen 0) were never read again. Read each once, in id order, at
+// the lowest priority; the position is saved so a restart carries on.
+async function rereadImported() {
+  if (await meta.get('reread_done')) return
+  let cursor = Number(await meta.get('reread_cursor')) || 0
+  let count = 0
+  for (;;) {
+    const rows = await wall('SELECT id FROM items WHERE first_seen = 0 AND id > $cursor ORDER BY id LIMIT $n', { cursor, n: REREAD_CHUNK })
+    if (!rows.length) break
+    const ids = rows.map((r) => r.id)
+    for (const id of ids) {
+      mustRefresh.add(id)
+      enqueue(id, 2)
+    }
+    // Move on once all are stored, or after a while if only a few keep failing. Offline, this waits.
+    const started = now()
+    for (;;) {
+      const left = ids.filter((id) => mustRefresh.has(id)).length
+      if (!left || (left <= 20 && now() - started > 5 * 60_000)) break
+      await sleep(500)
+    }
+    cursor = ids.at(-1)
+    await meta.set('reread_cursor', cursor)
+    count += ids.length
+    if (count % 20_000 < ids.length) log(`re-read ${count} imported items this run, up to id ${cursor}`)
+  }
+  await meta.set('reread_done', now())
+  log('finished re-reading imported items')
 }
 
 async function refreshSince(lostAt) {
@@ -627,7 +677,7 @@ async function onUpdates(msg) {
   else if (msg.path === '/profiles') profiles = msg.data ?? []
   for (const id of items) enqueue(id, 1)
   if (profiles.length) {
-    const known = await wall('SELECT id FROM users WHERE id IN (SELECT unnest(CAST($names AS VARCHAR[])))', { names: json(profiles) })
+    const known = await wall('SELECT id FROM users WHERE fetched_at > 0 AND id IN (SELECT unnest(CAST($names AS VARCHAR[])))', { names: json(profiles) })
     for (const r of known) userQueue.add(r.id)
     pumpUsers()
   }
@@ -791,5 +841,9 @@ export async function start() {
   }, 10_000)
 
   if (HISTORY_DAYS) setInterval(pruneHistory, 3_600_000)
+  refetchUnlisted(2)
+    .then((n) => n && log(`re-fetching ${n} parents that are missing a reply`))
+    .catch((e) => log('reply repair failed', e.message))
+  rereadImported().catch((e) => log('re-reading imported items failed', e.message))
   log('sync started')
 }

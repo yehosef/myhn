@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.14.0 — 2026-12-08
+- Replies that were stored but never appeared on the story page now show. The reader re-reads the item
+  above a reply when it does not list it, and repairs the existing ones on start.
+- Items imported from the older copy are read from Hacker News once more, in the background (a couple
+  of hours; it carries on after a restart). Comments no longer carry their story's title and link.
+- Karma numbers moved into the users table; the separate karma table is gone. The upgrade runs by itself.
+  Deploy target: local pm2 app `hn-reader` on port 9001 (needs `pm2 restart hn-reader`).
+
 ## 0.13.1 — 2026-12-08
 - The number beside a story is its rank in the list you are in (Top, New, Best and so on), also when
   the list is sorted by points, comments or age, or narrowed by "Show" or mutes.

@@ -250,7 +250,7 @@ async function userPage(id) {
     try {
       await fetchUserNow(id)
     } catch (e) {
-      if (!u) throw e
+      if (!u?.fetched_at) throw e // a row with only a karma number is no profile
     }
     u = await get('SELECT * FROM users WHERE id = $id', { id })
   }

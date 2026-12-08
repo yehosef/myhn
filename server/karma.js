@@ -1,6 +1,6 @@
 // "Comment karma": the combined karma of everyone who commented on a story, each person once.
-// Karma comes from the stored user record or the small karma table, whichever was fetched later; when
-// that is missing or over a day old, only the number is read from HN (user/<name>/karma).
+// Karma is stored on the person's row in users. When it is missing or over a day old, only the number
+// is read from HN (user/<name>/karma).
 import { run, all, IN_IDS } from './db.js'
 
 const TTL_MS = 86_400_000
@@ -28,11 +28,16 @@ function fetchKarma(name) {
 async function save(fetched) {
   if (!fetched.length) return
   const ts = Date.now()
-  const slots = fetched.map((_, i) => `($${i * 3 + 1}, $${i * 3 + 2}, $${i * 3 + 3})`).join(',')
-  await run(`INSERT OR REPLACE INTO karma VALUES ${slots}`, fetched.flatMap(([n, k]) => [n, k, ts]))
+  const slots = fetched.map((_, i) => `($${i * 3 + 1}, $${i * 3 + 2}, 0, $${i * 3 + 3})`).join(',')
+  // A new row holds the number only (fetched_at 0); an existing profile keeps everything else.
+  await run(
+    `INSERT INTO users (id, karma, fetched_at, karma_at) VALUES ${slots}
+     ON CONFLICT (id) DO UPDATE SET karma = excluded.karma, karma_at = excluded.karma_at`,
+    fetched.flatMap(([n, k]) => [n, k, ts]),
+  )
 }
 
-// One row per (story, commenter) with the newest copy of their karma we hold (fetched_at 0 = none).
+// One row per (story, commenter) with the karma we hold (fetched_at 0 = none).
 const commenterRows = (ids) =>
   all(
     `WITH RECURSIVE t AS (
@@ -41,10 +46,8 @@ const commenterRows = (ids) =>
        SELECT t.root, i.id, i.author, i.deleted, i.dead FROM items i JOIN t ON i.parent = t.id WHERE i.type = 'comment'
      ),
      c AS (SELECT DISTINCT root, author FROM t WHERE author IS NOT NULL AND NOT deleted AND NOT dead)
-     SELECT c.root, c.author,
-            CASE WHEN coalesce(u.fetched_at, 0) >= coalesce(k.fetched_at, 0) THEN u.karma ELSE k.karma END AS karma,
-            greatest(coalesce(u.fetched_at, 0), coalesce(k.fetched_at, 0)) AS fetched_at
-     FROM c LEFT JOIN users u ON u.id = c.author LEFT JOIN karma k ON k.id = c.author`,
+     SELECT c.root, c.author, u.karma, coalesce(u.karma_at, 0) AS fetched_at
+     FROM c LEFT JOIN users u ON u.id = c.author`,
     { ids: JSON.stringify(ids) },
   )
 
@@ -127,10 +130,8 @@ const MAX_NAMES = 300
 const held = (names) =>
   all(
     `WITH n AS (SELECT unnest(CAST($names AS VARCHAR[])) AS name)
-     SELECT n.name,
-            CASE WHEN coalesce(u.fetched_at, 0) >= coalesce(k.fetched_at, 0) THEN u.karma ELSE k.karma END AS karma,
-            greatest(coalesce(u.fetched_at, 0), coalesce(k.fetched_at, 0)) AS fetched_at
-     FROM n LEFT JOIN users u ON u.id = n.name LEFT JOIN karma k ON k.id = n.name`,
+     SELECT n.name, u.karma, coalesce(u.karma_at, 0) AS fetched_at
+     FROM n LEFT JOIN users u ON u.id = n.name`,
     { names: JSON.stringify(names) },
   )
 

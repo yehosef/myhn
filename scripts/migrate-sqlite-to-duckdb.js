@@ -22,7 +22,7 @@ await run(`INSERT INTO items
   SELECT id, type, author, time, text, url, title, score, descendants, parent, poll, kids, parts,
          dead <> 0, deleted <> 0, first_seen, fetched_at FROM lite.items ORDER BY id`)
 console.log('users, feeds, meta')
-await run(`INSERT INTO users SELECT id, created, karma, about, submitted, fetched_at FROM lite.users`)
+await run(`INSERT INTO users SELECT id, created, karma, about, submitted, fetched_at, fetched_at FROM lite.users`)
 await run(`INSERT INTO feeds SELECT feed, ids, updated_at FROM lite.feeds`)
 await run(`INSERT INTO meta SELECT key, value FROM lite.meta`)
 console.log('changes')

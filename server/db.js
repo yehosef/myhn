@@ -72,7 +72,8 @@ CREATE TABLE IF NOT EXISTS users (
   id VARCHAR PRIMARY KEY,
   created BIGINT, karma INTEGER, about VARCHAR,
   submitted VARCHAR,       -- JSON array of item ids, newest first
-  fetched_at BIGINT NOT NULL
+  fetched_at BIGINT NOT NULL,   -- ms epoch of the last full profile; 0 = only the karma number was read
+  karma_at BIGINT DEFAULT 0     -- ms epoch of the karma number
 );
 CREATE TABLE IF NOT EXISTS feeds (
   feed VARCHAR PRIMARY KEY,   -- top | new | best | ask | show | jobs
@@ -91,9 +92,6 @@ CREATE TABLE IF NOT EXISTS summaries (
   url VARCHAR, summary VARCHAR, model VARCHAR,
   cost_usd DOUBLE, seconds DOUBLE, created_at BIGINT NOT NULL
 );
-
--- Karma of people who commented, for a story's combined "comment karma". Refreshed after a day.
-CREATE TABLE IF NOT EXISTS karma (id VARCHAR PRIMARY KEY, karma INTEGER, fetched_at BIGINT NOT NULL);
 
 -- Story pages the reader has opened: last time and the visit before it (unix seconds).
 CREATE TABLE IF NOT EXISTS opened (item_id INTEGER PRIMARY KEY, opened_at BIGINT NOT NULL, prev_at BIGINT NOT NULL);
@@ -119,6 +117,20 @@ CREATE TABLE IF NOT EXISTS hist.rank_snapshots (
   ids INTEGER[] NOT NULL
 );
 `)
+
+// ---------------------------------------------------------------- upgrades (each safe to repeat)
+
+// Karma numbers used to live in a table of their own. They move into users; the old table goes last, so
+// an interrupted upgrade is finished on the next start.
+await run('ALTER TABLE users ADD COLUMN IF NOT EXISTS karma_at BIGINT DEFAULT 0')
+if ((await wall("SELECT 1 FROM duckdb_tables() WHERE table_name = 'karma' AND database_name = current_database()")).length) {
+  await run('UPDATE users SET karma_at = fetched_at WHERE karma_at = 0')
+  await run('UPDATE users SET karma = k.karma, karma_at = k.fetched_at FROM karma k WHERE users.id = k.id AND k.fetched_at > users.karma_at')
+  await run('INSERT INTO users (id, karma, fetched_at, karma_at) SELECT id, karma, 0, fetched_at FROM karma WHERE id NOT IN (SELECT id FROM users)')
+  await run('DROP TABLE karma')
+}
+// The older copy this database was imported from put the story's title and link on comments.
+await run("UPDATE items SET title = NULL, url = NULL WHERE type = 'comment' AND first_seen = 0 AND (title IS NOT NULL OR url IS NOT NULL)")
 
 export async function closeAll() {
   try {
