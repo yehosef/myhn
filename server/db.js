@@ -7,6 +7,7 @@
 import { DuckDBInstance } from '@duckdb/node-api'
 import { mkdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { siteOf } from './site.js'
 
 export const DATA_DIR = process.env.HN_DATA_DIR || fileURLToPath(new URL('../data', import.meta.url))
 mkdirSync(DATA_DIR, { recursive: true })
@@ -66,7 +67,9 @@ CREATE TABLE IF NOT EXISTS items (
   dead BOOLEAN NOT NULL DEFAULT false,
   deleted BOOLEAN NOT NULL DEFAULT false,
   first_seen BIGINT NOT NULL,   -- ms epoch when this server first stored it; 0 = imported from an old copy
-  fetched_at BIGINT NOT NULL    -- ms epoch of the last content change
+  fetched_at BIGINT NOT NULL,   -- ms epoch of the last content change
+  domain VARCHAR,          -- host of url without www
+  site VARCHAR             -- the name HN shows beside the title (see site.js)
 );
 CREATE TABLE IF NOT EXISTS users (
   id VARCHAR PRIMARY KEY,
@@ -131,6 +134,26 @@ if ((await wall("SELECT 1 FROM duckdb_tables() WHERE table_name = 'karma' AND da
 }
 // The older copy this database was imported from put the story's title and link on comments.
 await run("UPDATE items SET title = NULL, url = NULL WHERE type = 'comment' AND first_seen = 0 AND (title IS NOT NULL OR url IS NOT NULL)")
+
+// Where each link points. Added after the fact, so rows that have a link but no domain are filled here.
+await run('ALTER TABLE items ADD COLUMN IF NOT EXISTS domain VARCHAR')
+await run('ALTER TABLE items ADD COLUMN IF NOT EXISTS site VARCHAR')
+const unfilled = (await wall("SELECT id, url FROM items WHERE domain IS NULL AND url <> ''"))
+  .map((r) => ({ id: r.id, ...siteOf(r.url) }))
+  .filter((r) => r.domain)
+if (unfilled.length) {
+  await run('CREATE OR REPLACE TEMP TABLE site_fill (id INTEGER, domain VARCHAR, site VARCHAR)')
+  const appender = await writerConn.createAppender('site_fill')
+  for (const r of unfilled) {
+    appender.appendInteger(r.id)
+    appender.appendVarchar(r.domain)
+    appender.appendVarchar(r.site)
+    appender.endRow()
+  }
+  appender.closeSync()
+  await run('UPDATE items SET domain = f.domain, site = f.site FROM site_fill f WHERE items.id = f.id')
+  await run('DROP TABLE site_fill')
+}
 
 export async function closeAll() {
   try {

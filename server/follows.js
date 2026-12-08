@@ -36,13 +36,13 @@ export async function addFollow(kind, value) {
 
 export const removeFollow = (kind, value) => run('DELETE FROM follows WHERE kind = $kind AND value = $value', { kind, value })
 
-// A story matches a followed domain when its host is that domain or one of its subdomains. `contains`
+// A story matches a followed domain when its domain is that one or one of its subdomains. `contains`
 // narrows the candidates cheaply; the host check removes look-alikes such as "notgithub.com".
 const MATCH = `
   SELECT i.*, f.kind AS why_kind, f.value AS why_value,
-    regexp_replace(regexp_extract(lower(i.url), '^[a-z][a-z0-9+.-]*://(?:[^/@]*@)?([^/:?#]+)', 1), '^www\\.', '') AS host
+    coalesce(i.domain, '') AS host
   FROM items i
-  JOIN follows f ON (f.kind = 'user' AND i.author = f.value) OR (f.kind = 'domain' AND contains(lower(i.url), f.value))
+  JOIN follows f ON (f.kind = 'user' AND i.author = f.value) OR (f.kind = 'domain' AND contains(i.domain, f.value))
   WHERE i.type IN ('story', 'poll') AND NOT i.dead AND NOT i.deleted`
 
 const ORDER = {

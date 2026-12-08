@@ -18,7 +18,8 @@ await run(`ATTACH '${SRC}/hn.sqlite' AS lite (TYPE sqlite, READ_ONLY)`)
 await run(`ATTACH '${SRC}/history.sqlite' AS litehist (TYPE sqlite, READ_ONLY)`)
 
 console.log('items')
-await run(`INSERT INTO items
+await run(`INSERT INTO items (id, type, author, time, text, url, title, score, descendants, parent, poll, kids, parts,
+                                dead, deleted, first_seen, fetched_at)
   SELECT id, type, author, time, text, url, title, score, descendants, parent, poll, kids, parts,
          dead <> 0, deleted <> 0, first_seen, fetched_at FROM lite.items ORDER BY id`)
 console.log('users, feeds, meta')

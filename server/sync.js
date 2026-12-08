@@ -10,6 +10,7 @@
 // changelog is best-effort, not gap-free.
 import { run, wall, all, IN_IDS, Mutex } from './db.js'
 import { hub } from './hub.js'
+import { siteOf } from './site.js'
 
 const BASE = 'https://hacker-news.firebaseio.com/v0'
 export const FEEDS = {
@@ -186,7 +187,7 @@ async function flush() {
 // ---------------------------------------------------------------- upsert + diff
 
 const SCALARS = ['type', 'author', 'text', 'url', 'title', 'score', 'descendants', 'parent', 'poll', 'parts', 'dead', 'deleted']
-const COLS = ['id', 'type', 'author', 'time', 'text', 'url', 'title', 'score', 'descendants', 'parent', 'poll', 'kids', 'parts', 'dead', 'deleted', 'first_seen', 'fetched_at']
+const COLS = ['id', 'type', 'author', 'time', 'text', 'url', 'title', 'score', 'descendants', 'parent', 'poll', 'kids', 'parts', 'dead', 'deleted', 'first_seen', 'fetched_at', 'domain', 'site']
 
 function normalize(it) {
   return {
@@ -205,6 +206,7 @@ function normalize(it) {
     parts: it.parts?.length ? json(it.parts) : null,
     dead: !!it.dead,
     deleted: !!it.deleted,
+    ...siteOf(it.url),
   }
 }
 

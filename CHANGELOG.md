@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.15.0 — 2026-12-09
+- Every stored link now records where it points: `domain` (github.com) and `site`, the name Hacker
+  News shows beside the title (github.com/username). Existing items are filled in on the first start,
+  which takes a few seconds longer. Nothing on screen changes; the followed-sites list uses the column.
+  Deploy target: local pm2 app `hn-reader` on port 9001 (needs `pm2 restart hn-reader`).
+
 ## 0.14.0 — 2026-12-08
 - Replies that were stored but never appeared on the story page now show. The reader re-reads the item
   above a reply when it does not list it, and repairs the existing ones on start.
