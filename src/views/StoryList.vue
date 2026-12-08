@@ -21,7 +21,8 @@ const sorted = computed(() => current.value !== defaultSort(props.feed))
 const SHOWS = { all: 'All', new: 'New stories', activity: 'Anything new' }
 const show = computed(() => (live.seenAt ? live.show : 'all')) // without a mark everything is new
 const filtered = computed(() => show.value !== 'all' || mutes.state.list.length > 0)
-// Sorted or filtered lists are rebuilt by the server, so the position numbers are not HN ranks.
+// A sorted or filtered list is rebuilt by the server, so any ranking change can alter it. Each story
+// keeps the number it holds in the list itself (s.rank).
 const reordered = computed(() => sorted.value || filtered.value)
 const sortLink = (key) => ({ query: key === defaultSort(props.feed) ? {} : { sort: key } })
 
@@ -64,7 +65,7 @@ function titleStyle(s) {
   return style
 }
 function rankTitle(s) {
-  if (s.trend == null) return reordered.value ? `#${s.rank} in ${FEEDS[props.feed].title}` : null
+  if (s.trend == null) return null
   const was = s.prevRank ? `was #${s.prevRank} about 45 minutes ago` : 'was not in this list 45 minutes ago'
   return `#${s.rank} in ${FEEDS[props.feed].title}, ${was}`
 }
@@ -287,8 +288,8 @@ onUnmounted(() => {
     <section v-for="pg in pages" :key="pg.page" class="page-block">
       <div class="page-gutter"><span class="page-label" :title="`Page ${pg.page}`">{{ pg.page }}</span></div>
       <TransitionGroup tag="ol" name="flip" class="stories">
-        <li v-for="(s, i) in pg.stories" :key="s.id" class="story" :class="{ flash: flash[s.id], seen: s.seen, unseen: live.seenAt && !s.seen, 'has-new': s.seen && s.newComments }">
-          <span v-if="feed !== 'follows'" class="rank" :title="rankTitle(s)">{{ (pg.page - 1) * PAGE_SIZE + i + 1 }}.</span>
+        <li v-for="s in pg.stories" :key="s.id" class="story" :class="{ flash: flash[s.id], seen: s.seen, unseen: live.seenAt && !s.seen, 'has-new': s.seen && s.newComments }">
+          <span v-if="feed !== 'follows'" class="rank" :title="rankTitle(s)">{{ s.rank }}.</span>
           <div class="body">
             <div class="title" :style="titleStyle(s)">
               <a v-if="s.url" :href="s.url" target="_blank" rel="noopener">{{ s.title }}</a>

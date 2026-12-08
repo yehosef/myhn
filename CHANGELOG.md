@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.13.1 — 2026-12-08
+- The number beside a story is its rank in the list you are in (Top, New, Best and so on), also when
+  the list is sorted by points, comments or age, or narrowed by "Show" or mutes.
+  Deploy target: local pm2 app `hn-reader` on port 9001 (needs `bun run build`).
+
 ## 0.13.0 — 2026-12-08
 - "Seen" is more accurate: in Top, Best, Ask and Show a story is dimmed by "Mark all as seen" only if
   it was in that list then. Opening a story's page marks it seen, and its new comments are counted
