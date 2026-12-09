@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.16.0 — 2026-12-09
+- Replies that HN lists under stored comments but the reader never stored (about 2.35 million) are fetched
+  in the background, newest threads first, at the lowest priority. They appear on story pages as they
+  arrive and add nothing to the change feed or the "new" counts. Progress is in the status circle.
+- A member's full profile (join date, submissions) is fetched when their name is shown and none is
+  stored, and again after a month. Before, only the karma number was fetched for most names.
+- Stories in Top get topic tags (1 to 3 of 162 topics) and up to 4 names, made every ten minutes by
+  Claude Haiku through the `claude` command, about $0.07 per 1,000 stories (API-equivalent; it runs on
+  this computer's Claude login). Tags show under titles and on the story page ("Topic tags" in the gear
+  menu). "Tag new stories" in the same menu is the off switch; a $1 daily cap and a $0.03 per-call alarm
+  switch it off by themselves. Progress and cost: the status circle and /api/tagging.
+  Deploy target: local pm2 app `hn-reader` on port 9001 (needs `bun run build` and `pm2 restart hn-reader`).
+
 ## 0.15.0 — 2026-12-09
 - Every stored link now records where it points: `domain` (github.com) and `site`, the name Hacker
   News shows beside the title (github.com/username). Existing items are filled in on the first start,

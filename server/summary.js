@@ -4,25 +4,17 @@
 // website and nowhere else, with the personal permission rules left out.
 // It runs on the machine's own Claude login, so each summary uses a little of that account's usage
 // (about 5 cents of API-equivalent cost and 15 to 60 seconds in testing).
-import { homedir } from 'node:os'
-import { join } from 'node:path'
-import { mkdirSync } from 'node:fs'
-import { run, get, DATA_DIR } from './db.js'
+import { run, get } from './db.js'
 import { publicHost } from './public-url.js'
+import { CLAUDE, CWD, childEnv } from './claude.js'
 
-const CLAUDE = process.env.HN_CLAUDE_BIN || Bun.which('claude') || join(homedir(), '.local/bin/claude')
 const MODEL = process.env.HN_SUMMARY_MODEL || 'sonnet'
 const TIMEOUT_MS = 180_000
 const MAX_PARALLEL = 2
 const MAX_WAITING = 5
 const MAX_PER_DAY = 50
 const MAX_USD = '0.25' // per summary
-// What `claude` needs to run and sign in; the rest of the server's environment stays behind.
-const PASS_ENV = /^(HOME|PATH|USER|LOGNAME|SHELL|TMPDIR|LANG|LC_ALL|ANTHROPIC_.*|CLAUDE_CONFIG_DIR|CLAUDE_CODE_OAUTH_TOKEN|HTTPS?_PROXY|NO_PROXY|NODE_EXTRA_CA_CERTS|SSL_CERT_FILE)$/i
-const childEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => PASS_ENV.test(k)))
 const started = [] // times of the summaries started in the last day
-const CWD = join(DATA_DIR, 'claude-cwd') // neutral folder, so no project settings or files are picked up
-mkdirSync(CWD, { recursive: true })
 
 const jobs = new Map() // item id -> { status: 'queued' | 'running' | 'error', startedAt, error }
 const waiting = []

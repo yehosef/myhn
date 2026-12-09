@@ -47,6 +47,7 @@ export const recordOpen = (id) => post('/opened', { id }) // { prev }: unix seco
 export const fetchItem = (id) => get(`/item/${id}`) // item with its nested comment tree
 export const fetchKarma = (id) => get(`/item/${id}/karma`) // { total, commenters, known }
 export const fetchHistory = (id) => get(`/item/${id}/history`)
+export const setTagging = (on) => post('/tagging', { on }) // switch tagging of new Top stories on or off
 export const fetchUser = (id) => get(`/user/${encodeURIComponent(id)}`)
 
 export function domain(url) {

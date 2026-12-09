@@ -128,6 +128,9 @@ onUnmounted(() => {
       <ListToggle v-if="domain(item.url)" :store="follows" kind="domain" :value="domain(item.url)" off="Follow" on="Following" tip="Show stories in Following from" />
       <ListToggle v-if="domain(item.url)" :store="mutes" kind="domain" :value="domain(item.url)" off="Mute" on="Muted" tip="Hide stories from" />
     </h1>
+    <div v-if="live.tags && item.tags?.length" class="tags" :title="item.tagNames?.length ? `About: ${item.tagNames.join(', ')}` : ''">
+      <span v-for="t in item.tags" :key="t" class="tag" :class="{ unsure: item.tagsUnsure }">{{ t }}</span>
+    </div>
     <div class="meta">
       <template v-if="item.score != null">{{ plural(item.score, 'point') }} by </template>
       <UserName v-if="item.by" :name="item.by" />

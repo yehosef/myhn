@@ -11,6 +11,7 @@
 import { run, wall, all, IN_IDS, Mutex } from './db.js'
 import { hub } from './hub.js'
 import { siteOf } from './site.js'
+import { tagSummary } from './tags.js'
 
 const BASE = 'https://hacker-news.firebaseio.com/v0'
 export const FEEDS = {
@@ -72,6 +73,9 @@ let scanned = 0 // highest id handed to the queue by the maxitem scan
 const pending = new Set()
 let bookmark = 0
 const mustRefresh = new Set() // stored items being fetched again after time away
+const quietIds = new Set() // reply backfill: stored without history rows, notices or "new" counts
+const gone = new Set() // backfill ids HN has nothing for or that kept failing; not asked for again until a restart
+const fill = { running: false, done: false, sweep: 0, cursor: null, stored: 0, missing: null }
 let itemCount = 0
 let localMax = 0
 let lastChangeAt = 0
@@ -82,8 +86,9 @@ const updateInterval = () => (updateGaps.length ? [...updateGaps].sort((a, b) =>
 
 // ---------------------------------------------------------------- queue
 
-// 0 = listed stories and on-demand, 1 = updates stream and new ids, 2 = comment-tree crawl.
-const queues = [new Map(), new Map(), new Map()] // id -> crawl flag
+// 0 = listed stories and on-demand, 1 = updates stream and new ids, 2 = comment-tree crawl,
+// 3 = reply backfill (stored quietly, only when nothing else waits).
+const queues = [new Map(), new Map(), new Map(), new Map()] // id -> crawl flag
 const inflight = new Map() // id -> priority
 const dirty = new Map() // id -> { p, crawl } enqueued again while being fetched
 const nullRetries = new Map()
@@ -141,6 +146,7 @@ async function fetchOne({ id, crawl, p }) {
     const n = (nullRetries.get(id) ?? 0) + 1
     nullRetries.set(id, n)
     if (n <= 3) setTimeout(() => enqueue(id, p, crawl), 2000 * n)
+    else if (quietIds.delete(id)) gone.add(id) // the backfill does not insist
     else if (pending.has(id) || mustRefresh.has(id)) {
       // A new or recently missed item is never dropped: keep trying, slowly.
       if (n === 4) log('item keeps failing, retrying every minute', id, e.message)
@@ -284,8 +290,11 @@ let outbox = { items: [], roots: new Set(), created: 0, fresh: 0, comments: 0 }
 const applyLock = new Mutex()
 // The comment-tree crawl only adds ids to the fetch queue, so it runs after the lock is released.
 async function applyBatch(batch) {
-  const crawlIds = await applyLock.run(() => applyBatchLocked(batch))
-  if (crawlIds.length) crawlKids(crawlIds).catch((e) => log('crawl failed', e.message))
+  const crawl = await applyLock.run(() => applyBatchLocked(batch))
+  for (const quiet of [false, true]) {
+    const ids = crawl.filter((c) => c.quiet === quiet).map((c) => c.id)
+    if (ids.length) crawlKids(ids, quiet).catch((e) => log('crawl failed', e.message))
+  }
 }
 
 async function applyBatchLocked(batch) {
@@ -300,6 +309,7 @@ async function applyBatchLocked(batch) {
       else {
         pending.delete(id) // HN has nothing under this id; do not hold the bookmark for it
         mustRefresh.delete(id)
+        if (quietIds.delete(id)) gone.add(id)
       }
       continue
     }
@@ -320,12 +330,15 @@ async function applyBatchLocked(batch) {
     const n = normalize(it)
     const old = olds.get(id)
     const d = diffItem(old, n, ts)
-    if (d.write) (d.heavy ? fullRows : volatileRows).push({ ...n, first_seen: old?.first_seen ?? ts, fetched_at: ts })
-    for (const c of d.changes) {
+    const quiet = quietIds.has(id)
+    if (quiet && d.created) fill.stored++
+    // first_seen 0 = not seen live (imported or backfilled)
+    if (d.write) (d.heavy ? fullRows : volatileRows).push({ ...n, first_seen: old?.first_seen ?? (quiet ? 0 : ts), fetched_at: ts })
+    for (const c of quiet ? [] : d.changes) {
       if ((c.old ?? '') === '' && (c.new ?? '') === '') continue
       changeRows.push([ts, 'item', String(id), c.field, c.old == null ? null : String(c.old), c.new == null ? null : String(c.new)])
     }
-    applied.push({ n, created: d.created, changes: d.changes, crawl })
+    applied.push({ n, created: d.created, changes: d.changes, crawl, quiet })
   }
 
   if (fullRows.length) {
@@ -340,6 +353,7 @@ async function applyBatchLocked(batch) {
   for (const id of fetched.keys()) {
     pending.delete(id) // stored
     mustRefresh.delete(id)
+    quietIds.delete(id)
   }
   if (changeRows.length) {
     await run(
@@ -349,7 +363,7 @@ async function applyBatchLocked(batch) {
     lastChangeAt = ts
   }
 
-  const changed = applied.filter((a) => a.changes.length > 0)
+  const changed = applied.filter((a) => a.changes.length > 0 && !a.quiet)
   const commentIds = changed.filter((a) => a.n.type === 'comment' || a.n.type === 'pollopt').map((a) => a.n.id)
   const roots = await rootsOf(commentIds)
   for (const a of changed) {
@@ -379,10 +393,10 @@ async function applyBatchLocked(batch) {
     }
   }
 
-  const newReplies = applied.filter((a) => a.created && a.n.type === 'comment').map((a) => a.n.id)
+  const newReplies = applied.filter((a) => a.created && !a.quiet && a.n.type === 'comment').map((a) => a.n.id)
   if (newReplies.length) await refetchUnlisted(1, `AND c.id ${IN_IDS}`, { ids: json(newReplies) })
 
-  return applied.filter((a) => a.crawl).map((a) => a.n.id)
+  return applied.filter((a) => a.crawl).map((a) => ({ id: a.n.id, quiet: a.quiet }))
 }
 
 setInterval(() => {
@@ -407,7 +421,7 @@ async function refetchUnlisted(priority, where = '', params = {}) {
 
 // Queue every kid under `startIds` that is not stored yet, level by level (stored kids are descended
 // into without any network).
-async function crawlKids(startIds) {
+async function crawlKids(startIds, quiet = false) {
   let level = [...new Set(startIds)]
   let visited = 0
   while (level.length && visited < 50_000) {
@@ -419,7 +433,11 @@ async function crawlKids(startIds) {
     const next = []
     for (const k of kids) {
       if (have.has(k)) next.push(k)
-      else enqueue(k, 2, true)
+      else if (!quiet) enqueue(k, 2, true)
+      else if (!gone.has(k)) {
+        quietIds.add(k)
+        enqueue(k, 3, true)
+      }
     }
     level = next
   }
@@ -456,13 +474,21 @@ export async function fetchUserNow(id) {
   }
 }
 
+const noProfile = new Map() // name -> when HN last had no profile for it
+/** Read a person's whole profile in the background (names that appear on screen and have none stored). */
+export function queueProfile(name) {
+  if (now() - (noProfile.get(name) ?? 0) < 86_400_000) return
+  userQueue.add(name)
+  pumpUsers()
+}
+
 function pumpUsers() {
   while (userBusy < 4 && userQueue.size) {
     const id = userQueue.values().next().value
     userQueue.delete(id)
     userBusy++
     fetchUserNow(id)
-      .catch(() => {})
+      .catch(() => noProfile.set(id, now()))
       .finally(() => {
         userBusy--
         pumpUsers()
@@ -536,6 +562,69 @@ async function reconcile(reason) {
   for (const id of allListedIds()) enqueue(id, reason === 'reconnect' ? 0 : 2, true)
   // Again for recent replies, in case the parent was read before HN had listed them.
   await refetchUnlisted(2, 'AND c.first_seen > $since', { since: now() - 2 * RECONCILE_MS }).catch((e) => log('reply check failed', e.message))
+}
+
+// Replies listed by a stored item but not stored: fetch them, newest parents first, at the lowest priority
+// and without history rows or notices. A fetched reply brings the replies it lists, so whole threads fill.
+// A sweep over all parents is repeated until one finds nothing new; the saved position lets a restart carry on.
+const FILL_CHUNK = 1_500 // parents looked at per step
+const FILL_WAITING_MAX = 20_000 // do not queue more while this many wait
+const FILL_MAX_SWEEPS = 10
+const TOP = 2 ** 31 - 1
+async function fillReplies() {
+  if (await meta.get('fill_done')) {
+    fill.done = true
+    return
+  }
+  fill.running = true
+  let cursor = Number(await meta.get('fill_cursor')) || TOP
+  for (let sweeps = 0; sweeps < FILL_MAX_SWEEPS; sweeps++) {
+    const fromTop = cursor >= TOP
+    fill.sweep++
+    let queued = 0
+    for (;;) {
+      const [{ lo }] = await wall('SELECT min(id) AS lo FROM (SELECT id FROM items WHERE id < $cursor AND kids IS NOT NULL ORDER BY id DESC LIMIT $n)', {
+        cursor,
+        n: FILL_CHUNK,
+      })
+      if (lo == null) break
+      const missing = await wall(
+        `SELECT k.kid FROM (SELECT unnest(CAST(kids AS INTEGER[])) AS kid FROM items WHERE id >= $lo AND id < $cursor AND kids IS NOT NULL) k
+         LEFT JOIN items i ON i.id = k.kid WHERE i.id IS NULL`,
+        { lo, cursor },
+      )
+      for (const { kid } of missing) {
+        if (gone.has(kid) || quietIds.has(kid) || inflight.has(kid)) continue
+        quietIds.add(kid)
+        enqueue(kid, 3, true)
+        queued++
+      }
+      cursor = lo
+      fill.cursor = lo
+      await meta.set('fill_cursor', lo)
+      while (queues[3].size > FILL_WAITING_MAX) await sleep(1000)
+    }
+    // Let the queue empty, so the next sweep sees what the recursion did not reach.
+    const until = now() + 10 * 60_000
+    while ((queues[3].size || quietIds.size) && now() < until) await sleep(2000)
+    log(`reply backfill: sweep ${fill.sweep} queued ${queued}, ${fill.stored} stored so far`)
+    cursor = TOP
+    fill.cursor = null
+    await meta.set('fill_cursor', TOP)
+    if (fromTop && queued === 0) break
+  }
+  await meta.set('fill_done', now())
+  fill.done = true
+  fill.running = false
+  log('reply backfill finished')
+}
+
+async function countMissing() {
+  const [r] = await all(
+    `SELECT count(*) AS n FROM (SELECT unnest(CAST(kids AS INTEGER[])) AS kid FROM items WHERE kids IS NOT NULL) k
+     LEFT JOIN items i ON i.id = k.kid WHERE i.id IS NULL`,
+  )
+  fill.missing = r.n
 }
 
 // Rows imported from an older copy (first_seen 0) were never read again. Read each once, in id order, at
@@ -728,7 +817,7 @@ async function scanMaxItem() {
 export function getStatus() {
   const ss = [...streams.values()]
   const allUp = ss.length > 0 && ss.every((s) => s.connected)
-  const backlog = { high: queues[0].size, normal: queues[1].size, crawl: queues[2].size }
+  const backlog = { high: queues[0].size, normal: queues[1].size, crawl: queues[2].size, fill: queues[3].size }
   const waiting = backlog.high + backlog.normal
   const lag = remoteMax && scanned ? Math.max(0, remoteMax - scanned) : 0
   const lastStreamAt = Math.max(0, ...ss.map((s) => s.lastSeen))
@@ -748,6 +837,8 @@ export function getStatus() {
     lastChangeAt,
     lastUpdateAt,
     updateInterval: updateInterval(),
+    fill: { ...fill, waiting: queues[3].size },
+    tagging: tagSummary(),
     lastStreamAt,
     startedAt,
     now: now(),
@@ -847,5 +938,8 @@ export async function start() {
     .then((n) => n && log(`re-fetching ${n} parents that are missing a reply`))
     .catch((e) => log('reply repair failed', e.message))
   rereadImported().catch((e) => log('re-reading imported items failed', e.message))
+  fillReplies().catch((e) => log('reply backfill failed', e.message))
+  countMissing().catch(() => {})
+  setInterval(() => countMissing().catch(() => {}), 10 * 60_000)
   log('sync started')
 }

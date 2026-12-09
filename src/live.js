@@ -9,6 +9,7 @@ const ONLY_NEW_KEY = 'hn-reader.only-new-comments'
 const SPARK_KEY = 'hn-reader.sparklines'
 const KARMA_KEY = 'hn-reader.list-karma'
 const NAME_KARMA_KEY = 'hn-reader.name-karma'
+const TAGS_KEY = 'hn-reader.topic-tags'
 
 export const live = reactive({
   auto: localStorage.getItem(AUTO_KEY) !== '0', // the "Live updates" switch, on unless switched off before
@@ -19,6 +20,7 @@ export const live = reactive({
   sparklines: localStorage.getItem(SPARK_KEY) !== '0', // tiny history lines next to points and comments
   listKarma: localStorage.getItem(KARMA_KEY) !== '0', // commenters' combined karma next to the comment count
   nameKarma: localStorage.getItem(NAME_KARMA_KEY) !== '0', // karma next to member names
+  tags: localStorage.getItem(TAGS_KEY) !== '0', // topic tags under story titles
   seenAt: null, // unix seconds: stories and comments older than this are "seen"; 0 = never marked
   connected: false, // browser <-> local server
   status: null, // last status event from the server (HN <-> server)
@@ -45,6 +47,11 @@ export function setSparklines(on) {
 export function setListKarma(on) {
   live.listKarma = on
   localStorage.setItem(KARMA_KEY, on ? '1' : '0')
+}
+
+export function setTags(on) {
+  live.tags = on
+  localStorage.setItem(TAGS_KEY, on ? '1' : '0')
 }
 
 export function setNameKarma(on) {

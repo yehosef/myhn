@@ -99,6 +99,21 @@ CREATE TABLE IF NOT EXISTS summaries (
 -- Story pages the reader has opened: last time and the visit before it (unix seconds).
 CREATE TABLE IF NOT EXISTS opened (item_id INTEGER PRIMARY KEY, opened_at BIGINT NOT NULL, prev_at BIGINT NOT NULL);
 
+-- Topic tags and names for stories in the Top list (see tags.js). pos: the model's order, most central first.
+CREATE TABLE IF NOT EXISTS tags (
+  item_id INTEGER NOT NULL, tag VARCHAR NOT NULL, kind VARCHAR NOT NULL, pos INTEGER NOT NULL,   -- kind: 'topic' | 'name'
+  PRIMARY KEY (item_id, tag)
+);
+-- One row per story that went through tagging, also when it got no tags.
+CREATE TABLE IF NOT EXISTS tagged (
+  item_id INTEGER PRIMARY KEY, tagged_at BIGINT NOT NULL, model VARCHAR, sure BOOLEAN, input VARCHAR
+);
+-- One row per call to the model, for the cost and progress readout.
+CREATE TABLE IF NOT EXISTS tag_runs (
+  ts BIGINT NOT NULL, model VARCHAR, stories INTEGER, returned INTEGER, cost_usd DOUBLE,
+  input_tokens INTEGER, output_tokens INTEGER, seconds DOUBLE, ok BOOLEAN, error VARCHAR
+);
+
 -- Users and sites hidden from story lists. Same shape as follows.
 CREATE TABLE IF NOT EXISTS mutes (
   kind VARCHAR NOT NULL, value VARCHAR NOT NULL, created_at BIGINT NOT NULL,

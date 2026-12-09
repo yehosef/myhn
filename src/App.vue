@@ -2,7 +2,8 @@
 import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
 import { FEEDS, agoSeconds, timeAgo } from './api.js'
 import { jump } from './jump.js'
-import { live, setAuto, setSizeByScore, setTrendColors, setSparklines, setListKarma, setNameKarma, setSeen } from './live.js'
+import { live, setAuto, setSizeByScore, setTrendColors, setSparklines, setListKarma, setNameKarma, setTags, setSeen } from './live.js'
+import { setTagging } from './api.js'
 
 // Header shows only a colored circle; the state and details appear when hovering it.
 const indicator = computed(() => {
@@ -24,6 +25,13 @@ const details = computed(() => {
   lines.push(`${s.items.toLocaleString()} items stored`)
   lines.push(`Newest id ${s.localMax} (HN: ${s.remoteMax})`)
   if (s.backlog.crawl > 0) lines.push(`Indexing comments: ${s.backlog.crawl.toLocaleString()} queued`)
+  const f = s.fill
+  if (f && !f.done) lines.push(`Filling in old replies: ${f.stored.toLocaleString()} stored this run, about ${(f.missing ?? 0).toLocaleString()} still missing (sweep ${f.sweep})`)
+  const t = s.tagging
+  if (t?.on) {
+    lines.push(`Tags: ${t.tagged} of ${t.listed} stories in Top tagged · $${t.spent24h.toFixed(3)} in 24 hours, $${t.spentTotal.toFixed(3)} in all`)
+    if (t.error) lines.push(`Tagging: ${t.error}`)
+  } else if (t) lines.push('Tagging is off')
   lines.push(`HN streams: ${Object.values(s.streams).filter(Boolean).length} of ${Object.keys(s.streams).length} connected`)
   lines.push(`${s.clients} browser${s.clients === 1 ? '' : 's'} connected`)
   return lines
@@ -130,6 +138,16 @@ const seenTip = computed(() =>
             <input type="checkbox" :checked="live.nameKarma" @change="setNameKarma($event.target.checked)" />
             <span class="track"></span>
             <span class="switch-label">Karma by names</span>
+          </label>
+          <label class="switch" title="Topic tags under story titles">
+            <input type="checkbox" :checked="live.tags" @change="setTags($event.target.checked)" />
+            <span class="track"></span>
+            <span class="switch-label">Topic tags</span>
+          </label>
+          <label class="switch" title="Every ten minutes, stories in Top without tags are tagged by Claude Haiku. Uses a little of your Claude account's usage; progress and cost are in the status circle and at /api/tagging.">
+            <input type="checkbox" :checked="live.status?.tagging?.on" @change="setTagging($event.target.checked)" />
+            <span class="track"></span>
+            <span class="switch-label">Tag new stories (uses Claude)</span>
           </label>
         </div>
       </div>

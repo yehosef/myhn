@@ -2,6 +2,7 @@
 // Karma is stored on the person's row in users. When it is missing or over a day old, only the number
 // is read from HN (user/<name>/karma).
 import { run, all, IN_IDS } from './db.js'
+import { queueProfile } from './sync.js'
 
 const TTL_MS = 86_400_000
 const PARALLEL = 16 // a story page waits for its own commenters
@@ -58,6 +59,9 @@ const sumUp = (rows) => ({
   known: rows.filter((r) => r.fetched_at > 0).length,
 })
 const isDue = (r) => Date.now() - r.fetched_at >= TTL_MS // a stale value still counts until replaced
+const PROFILE_TTL_MS = 30 * 86_400_000
+// Names that appear on screen get their whole profile (join date, submissions) once, and again after a month.
+const needsProfile = (r) => !r.profile_at || Date.now() - r.profile_at >= PROFILE_TTL_MS
 
 /** For a story page: looks up whoever is missing before answering, within a time limit. */
 export async function commentKarma(id) {
@@ -130,7 +134,7 @@ const MAX_NAMES = 300
 const held = (names) =>
   all(
     `WITH n AS (SELECT unnest(CAST($names AS VARCHAR[])) AS name)
-     SELECT n.name, u.karma, coalesce(u.karma_at, 0) AS fetched_at
+     SELECT n.name, u.karma, coalesce(u.karma_at, 0) AS fetched_at, coalesce(u.fetched_at, 0) AS profile_at
      FROM n LEFT JOIN users u ON u.id = n.name`,
     { names: JSON.stringify(names) },
   )
@@ -140,7 +144,10 @@ export async function karmaOf(names) {
   const wanted = [...new Set(names.filter((n) => NAME_RE.test(n)))].slice(0, MAX_NAMES)
   if (!wanted.length) return {}
   const rows = await held(wanted)
-  for (const r of rows) if (isDue(r)) queue.add(r.name)
+  for (const r of rows) {
+    if (needsProfile(r)) queueProfile(r.name)
+    else if (isDue(r)) queue.add(r.name)
+  }
   pump().catch((e) => console.error(new Date().toISOString(), 'karma lookups failed', e.message))
   return Object.fromEntries(rows.filter((r) => r.karma != null).map((r) => [r.name, r.karma]))
 }
@@ -149,6 +156,7 @@ export async function karmaOf(names) {
 export async function person(name) {
   if (!NAME_RE.test(name)) return null
   const [k] = await held([name])
+  if (needsProfile(k)) queueProfile(name)
   const [u] = await all('SELECT created, len(CAST(submitted AS INTEGER[])) AS submissions FROM users WHERE id = $name', { name })
   const [c] = await all(
     `SELECT count(*) FILTER (WHERE type IN ('story', 'poll')) AS stories, count(*) FILTER (WHERE type = 'comment') AS comments

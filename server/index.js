@@ -10,6 +10,7 @@ import { listMutes, addMute, removeMute, mutedFilter } from './mutes.js'
 import { getSeen, setSeen, recordOpen, annotate, SHOW } from './seen.js'
 import { sparks, MAX_IDS } from './spark.js'
 import { commentKarma, listKarma, karmaOf, person } from './karma.js'
+import { startTagging, addTags, tagStatus, setTagging } from './tags.js'
 import { start, getStatus, getItemNow, ensureItems, fetchUserNow, enqueue, FEEDS, RANK_HISTORY_FEEDS } from './sync.js'
 
 const PORT = Number(process.env.PORT || 9001)
@@ -121,7 +122,9 @@ async function feedPage(feed, page, sort = 'rank', count = 1, show = null, keep 
     const stories = part.filter(live).map((r) => ({ ...r, rank: rankOf.get(r.id), ...(trends.get(r.id) ?? {}) }))
     chunks.push({ ids: part.map((r) => r.id), stories })
   }
-  await annotate(chunks.flatMap((c) => c.stories), feed)
+  const shown = chunks.flatMap((c) => c.stories)
+  await annotate(shown, feed)
+  await addTags(shown)
   return { feed, pageSize: PAGE_SIZE, sort, total, updatedAt: row.updated_at, pages: pagesOf(page, chunks) }
 }
 
@@ -142,6 +145,7 @@ async function followsFeed(page, sort, count = 1, show = null, keep = new Set())
     total = found.total
     stories = await annotate(found.rows.map(story))
   }
+  await addTags(stories)
   const chunks = []
   for (let i = 0; i < count; i++) {
     const part = stories.slice(i * PAGE_SIZE, (i + 1) * PAGE_SIZE)
@@ -263,6 +267,7 @@ async function userPage(id) {
     .filter((r) => r && r.type === 'story' && r.title && !r.dead && !r.deleted) // HN serves bare stubs for removed stories
     .map(pub)
   await annotate(stories)
+  await addTags(stories)
   return { id: u.id, created: u.created, karma: u.karma, about: u.about, submittedCount: submitted.length, stories }
 }
 
@@ -334,6 +339,14 @@ async function api(req, url, server) {
       ),
     )
   }
+  if (p === '/api/tagging') {
+    if (req.method === 'GET') return json(await tagStatus())
+    if (req.method !== 'POST') return json({ error: 'method not allowed' }, 405)
+    if (!localOnly(req, server)) return json({ error: 'This can only be changed from the computer running the reader' }, 403)
+    const body = await req.json().catch(() => ({}))
+    await setTagging(!!body.on)
+    return json(await tagStatus())
+  }
   if (p === '/api/seen') {
     if (req.method === 'GET') return json(await getSeen())
     if (req.method !== 'POST') return json({ error: 'method not allowed' }, 405)
@@ -388,6 +401,7 @@ async function api(req, url, server) {
   }
   if ((m = p.match(/^\/api\/item\/(\d+)$/))) {
     const tree = await itemTree(Number(m[1]))
+    if (tree) await addTags([tree])
     return tree ? json(tree) : json({ error: 'not found' }, 404)
   }
   if ((m = p.match(/^\/api\/user\/([^/]+)$/))) {
@@ -443,4 +457,5 @@ for (const sig of ['SIGINT', 'SIGTERM']) {
 }
 
 await start()
+startTagging().catch((e) => console.error(new Date().toISOString(), 'tagging did not start', e.message))
 console.log(`hn-reader listening on http://localhost:${server.port}`)

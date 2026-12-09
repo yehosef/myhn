@@ -296,6 +296,9 @@ onUnmounted(() => {
               <RouterLink v-else :to="`/item/${s.id}`">{{ s.title }}</RouterLink>
               <span v-if="domain(s.url)" class="domain">({{ domain(s.url) }})</span>
             </div>
+            <div v-if="live.tags && s.tags?.length" class="tags" :title="s.tagNames?.length ? `About: ${s.tagNames.join(', ')}` : ''">
+              <span v-for="t in s.tags" :key="t" class="tag" :class="{ unsure: s.tagsUnsure }">{{ t }}</span>
+            </div>
             <div class="meta">
               <template v-if="s.type !== 'job'">
                 {{ plural(s.score, 'point') }}
