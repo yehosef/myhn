@@ -129,7 +129,7 @@ onUnmounted(() => {
       <ListToggle v-if="domain(item.url)" :store="mutes" kind="domain" :value="domain(item.url)" off="Mute" on="Muted" tip="Hide stories from" />
     </h1>
     <div v-if="live.tags && item.tags?.length" class="tags" :title="item.tagNames?.length ? `About: ${item.tagNames.join(', ')}` : ''">
-      <span v-for="t in item.tags" :key="t" class="tag" :class="{ unsure: item.tagsUnsure }">{{ t }}</span>
+      <RouterLink v-for="t in item.tags" :key="t" :to="{ path: '/top', query: { tag: t } }" class="tag" :class="{ unsure: item.tagsUnsure }" :title="`Stories about ${t} in Top`">{{ t }}</RouterLink>
     </div>
     <div class="meta">
       <template v-if="item.score != null">{{ plural(item.score, 'point') }} by </template>

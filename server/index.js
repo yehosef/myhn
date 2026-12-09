@@ -89,7 +89,7 @@ const pagesOf = (page, chunks) => chunks.map((c, i) => ({ page: page + i, ...c }
 
 // show: 'new' or 'activity' (see seen.js) leaves out the rest. keep: ids already on the reader's screen,
 // which stay even if they no longer qualify, so a row does not vanish after being opened.
-async function feedPage(feed, page, sort = 'rank', count = 1, show = null, keep = new Set()) {
+async function feedPage(feed, page, sort = 'rank', count = 1, show = null, keep = new Set(), tag = null) {
   const row = await get('SELECT ids, updated_at FROM feeds WHERE feed = $feed', { feed })
   if (!row) return { feed, pageSize: PAGE_SIZE, sort, total: 0, updatedAt: 0, pages: [{ page, ids: [], stories: [] }] }
   const ranking = JSON.parse(row.ids)
@@ -101,11 +101,12 @@ async function feedPage(feed, page, sort = 'rank', count = 1, show = null, keep 
   let total = ranking.length
   const muted = await mutedFilter()
   const wanted = SHOW[show]
-  if (SORTS[sort] || muted.active || wanted) {
+  if (SORTS[sort] || muted.active || wanted || tag) {
     // Sorting and filtering need every item of the list (at most 500, normally all stored already).
     await ensureItems(ranking, { timeoutMs: 8000 })
     let list = (await rowsByIds(ranking)).filter((r) => live(r) && !muted(r)).map(pub)
     if (wanted) list = (await annotate(list, feed)).filter((s) => wanted(s) || keep.has(s.id))
+    if (tag) list = (await addTags(list)).filter((s) => s.tags?.includes(tag))
     list.sort((a, b) => (SORTS[sort]?.(a, b) || 0) || rankOf.get(a.id) - rankOf.get(b.id))
     total = list.length
     rows = list.slice(offset, offset + span)
@@ -130,14 +131,16 @@ async function feedPage(feed, page, sort = 'rank', count = 1, show = null, keep 
 
 // Followed users and domains, newest stories first. Each story says which follow brought it in.
 const FOLLOWS_FILTER_LIMIT = 2000 // "Show new" looks this far down the list
-async function followsFeed(page, sort, count = 1, show = null, keep = new Set()) {
+async function followsFeed(page, sort, count = 1, show = null, keep = new Set(), tag = null) {
   const story = (r) => ({ ...pub(r), why: { kind: r.why_kind, value: r.why_value } })
   const wanted = SHOW[show]
   let total
   let stories
-  if (wanted) {
+  if (wanted || tag) {
     const { rows } = await followsPage(1, FOLLOWS_FILTER_LIMIT, sort)
-    const list = (await annotate(rows.map(story))).filter((s) => wanted(s) || keep.has(s.id))
+    let list = await annotate(rows.map(story))
+    if (wanted) list = list.filter((s) => wanted(s) || keep.has(s.id))
+    if (tag) list = (await addTags(list)).filter((s) => s.tags?.includes(tag))
     total = list.length
     stories = list.slice((page - 1) * PAGE_SIZE, (page - 1 + count) * PAGE_SIZE)
   } else {
@@ -291,6 +294,10 @@ const idsParam = (url) =>
     .slice(0, MAX_IDS)
 const pageParam = (url) => Math.max(1, Number(url.searchParams.get('page')) || 1)
 const countParam = (url) => Math.min(MAX_PAGES, Math.max(1, Number(url.searchParams.get('pages')) || 1))
+const tagParam = (url) => {
+  const t = url.searchParams.get('tag')
+  return t && /^[a-z0-9-]{1,40}$/.test(t) ? t : null
+}
 const keepParam = (url) => new Set((url.searchParams.get('keep') ?? '').split(',').slice(0, MAX_IDS).map(Number))
 
 // GET lists; POST adds and DELETE removes, both only from this computer.
@@ -372,13 +379,13 @@ async function api(req, url, server) {
   if (p === '/api/mutes') return listApi(req, server, { list: listMutes, add: addMute, remove: removeMute })
   if (p === '/api/feed/follows') {
     const sort = url.searchParams.get('sort')
-    return json(await followsFeed(pageParam(url), SORTS[sort] ? sort : 'new', countParam(url), url.searchParams.get('show'), keepParam(url)))
+    return json(await followsFeed(pageParam(url), SORTS[sort] ? sort : 'new', countParam(url), url.searchParams.get('show'), keepParam(url), tagParam(url)))
   }
   if ((m = p.match(/^\/api\/feed\/(\w+)$/))) {
     if (!FEEDS[m[1]]) return json({ error: 'unknown feed' }, 404)
     const sort = url.searchParams.get('sort')
     const show = url.searchParams.get('show')
-    return json(await feedPage(m[1], pageParam(url), SORTS[sort] ? sort : 'rank', countParam(url), show, keepParam(url)))
+    return json(await feedPage(m[1], pageParam(url), SORTS[sort] ? sort : 'rank', countParam(url), show, keepParam(url), tagParam(url)))
   }
   if ((m = p.match(/^\/api\/item\/(\d+)\/summary$/))) {
     const id = Number(m[1])

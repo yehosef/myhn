@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.17.0 — 2026-12-09
+- Topic tags are round chips. Clicking one narrows the current list (Top, New, Best, Following and so
+  on) to stories with that topic, keeps the sort order, and shows a "Topic" bar with a clear button.
+  On a story page a chip opens the Top list for that topic. The address carries the topic (?tag=linux).
+  Deploy target: local pm2 app `hn-reader` on port 9001 (needs `bun run build` and `pm2 restart hn-reader`).
+
 ## 0.16.1 — 2026-12-09
 - The reply backfill stops for good once the database file reaches 3 GB (set another limit with the
   environment variable HN_FILL_MAX_GB). The status circle shows when it stopped for that reason.

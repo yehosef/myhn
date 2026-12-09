@@ -13,18 +13,21 @@ import { karmas, loadListKarma, shortNumber } from '../karma.js'
 import { follows, mutes } from '../follows.js'
 import { noteMarks } from '../marks.js'
 
-const props = defineProps({ feed: String, sort: String })
+const props = defineProps({ feed: String, sort: String, tag: { type: String, default: '' } })
 
 // Sorted or filtered lists are rebuilt by the server, so live changes refetch instead of moving rows by hand.
 const current = computed(() => props.sort || defaultSort(props.feed))
 const sorted = computed(() => current.value !== defaultSort(props.feed))
 const SHOWS = { all: 'All', new: 'New stories', activity: 'Anything new' }
 const show = computed(() => (live.seenAt ? live.show : 'all')) // without a mark everything is new
-const filtered = computed(() => show.value !== 'all' || mutes.state.list.length > 0)
+const filtered = computed(() => show.value !== 'all' || mutes.state.list.length > 0 || !!props.tag)
 // A sorted or filtered list is rebuilt by the server, so any ranking change can alter it. Each story
 // keeps the number it holds in the list itself (s.rank).
 const reordered = computed(() => sorted.value || filtered.value)
-const sortLink = (key) => ({ query: key === defaultSort(props.feed) ? {} : { sort: key } })
+const sortLink = (key) => ({ query: { ...(key === defaultSort(props.feed) ? {} : { sort: key }), ...(props.tag ? { tag: props.tag } : {}) } })
+// A chip narrows this list to one topic; the sort order is kept.
+const tagLink = (t) => ({ query: { ...(props.sort ? { sort: props.sort } : {}), tag: t } })
+const noTagLink = computed(() => ({ query: props.sort ? { sort: props.sort } : {} }))
 
 // Endless scroll: pages 1..n are loaded in order and shown as blocks, each with a sticky "Page N" label.
 const pages = ref([]) // [{ page, ids, stories }]
@@ -88,7 +91,7 @@ async function load({ silent = false, keep = true } = {}) {
   try {
     const count = Math.max(1, pages.value.length)
     const held = keep && show.value !== 'all' ? allStories.value.map((s) => s.id) : []
-    const d = await fetchFeed(props.feed, 1, current.value, count, show.value, held)
+    const d = await fetchFeed(props.feed, 1, current.value, count, show.value, held, props.tag)
     if (mine !== seq) return
     const before = new Map(allStories.value.map((s) => [s.id, s]))
     if (before.size) {
@@ -118,7 +121,7 @@ async function loadMore() {
   loadingMore.value = true
   try {
     const held = show.value !== 'all' ? allStories.value.map((s) => s.id) : []
-    const d = await fetchFeed(props.feed, next, current.value, 1, show.value, held)
+    const d = await fetchFeed(props.feed, next, current.value, 1, show.value, held, props.tag)
     if (mine !== seq) return
     // A list that shifted between requests can repeat a story: show each only once.
     const seen = new Set(allStories.value.map((s) => s.id))
@@ -262,6 +265,12 @@ onUnmounted(() => {
   />
   <button v-if="waiting && !live.auto" class="changed" @click="load({ silent: true })">Updates available · click to refresh</button>
 
+  <div v-if="tag" class="tag-filter">
+    Topic <span class="tag on">{{ tag }}</span>
+    <RouterLink :to="noTagLink" class="clear" title="Show every story again">✕ clear</RouterLink>
+    <span class="muted">{{ total }} stor{{ total === 1 ? 'y' : 'ies' }} in this list</span>
+  </div>
+
   <nav class="sortbar">
     Sort:
     <RouterLink v-for="k in sortsFor(feed)" :key="k" :to="sortLink(k)" :class="{ active: current === k }">{{ SORTS[k] }}</RouterLink>
@@ -280,6 +289,7 @@ onUnmounted(() => {
 
   <p v-if="error && !hasStories" class="error">{{ error }}</p>
   <p v-else-if="loading" class="muted">Loading…</p>
+  <p v-else-if="!hasStories && tag" class="muted">No story in this list has the topic "{{ tag }}". Only stories that have been in Top are tagged. <RouterLink :to="noTagLink">Clear the topic</RouterLink></p>
   <p v-else-if="!hasStories && show !== 'all'" class="muted">Nothing new here. <a href="#" @click.prevent="setShow('all')">Show all stories</a></p>
   <p v-else-if="!hasStories && feed === 'follows'" class="muted">No stories from what you follow yet.</p>
   <p v-else-if="!hasStories" class="muted">Nothing here yet. The first sync is still loading this list.</p>
@@ -297,7 +307,7 @@ onUnmounted(() => {
               <span v-if="domain(s.url)" class="domain">({{ domain(s.url) }})</span>
             </div>
             <div v-if="live.tags && s.tags?.length" class="tags" :title="s.tagNames?.length ? `About: ${s.tagNames.join(', ')}` : ''">
-              <span v-for="t in s.tags" :key="t" class="tag" :class="{ unsure: s.tagsUnsure }">{{ t }}</span>
+              <RouterLink v-for="t in s.tags" :key="t" :to="tagLink(t)" class="tag" :class="{ unsure: s.tagsUnsure, on: t === tag }" :title="`Only stories about ${t} in ${FEEDS[feed].title}`">{{ t }}</RouterLink>
             </div>
             <div class="meta">
               <template v-if="s.type !== 'job'">

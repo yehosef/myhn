@@ -110,8 +110,13 @@ main { max-width: 900px; margin: 0 auto; padding: 12px 16px 48px; }
 .story.seen .title, .recent li.seen > a { opacity: 0.45; }
 .new-count { color: #c2410c; font-weight: bold; }
 .tags { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 1px; }
-.tag { font-size: 11px; line-height: 1.5; padding: 0 6px; border-radius: 9px; background: #eef1f4; color: #5b6570; }
-.tag.unsure { background: transparent; border: 1px dashed #c4cbd2; padding: 0 5px; }
+.tag { font-size: 11px; line-height: 1.4; padding: 1px 9px; border-radius: 999px; border: 1px solid #cfd6dd; background: #f6f8fa; color: #4b5560; text-decoration: none; white-space: nowrap; }
+a.tag:hover { background: #e6edf3; border-color: #9fb0c0; color: #1f2933; text-decoration: none; }
+.tag.unsure { background: transparent; border-style: dashed; }
+.tag.on { background: #ff6600; border-color: #ff6600; color: #fff; }
+.tag-filter { display: flex; align-items: center; gap: 8px; margin: 8px 0 4px; font-size: 13px; }
+.tag-filter .clear { font-size: 12px; color: var(--muted); }
+.tag-filter .clear:hover { text-decoration: underline; }
 .comment > .self.seen { opacity: 0.5; }
 .comment > .self.unseen { border-left: 3px solid var(--accent); padding-left: 8px; background: #fffaf2; }
 

@@ -14,7 +14,7 @@ const routes = [
   ...Object.keys(FEEDS).map((feed) => ({
     path: `/${feed}`,
     component: StoryList,
-    props: (route) => ({ feed, sort: route.query.sort in SORTS ? route.query.sort : '' }),
+    props: (route) => ({ feed, sort: route.query.sort in SORTS ? route.query.sort : '', tag: typeof route.query.tag === 'string' ? route.query.tag : '' }),
   })),
   { path: '/item/:id', component: ItemView, props: true },
   { path: '/user/:id', component: UserView, props: true },

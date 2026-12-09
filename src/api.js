@@ -41,8 +41,8 @@ export const getSummary = (id) => get(`/item/${id}/summary`)
 export const startSummary = (id, force = false) => post(`/item/${id}/summary`, { force })
 // pages: how many consecutive pages to return from `page`; the result is { pages: [{ page, ids, stories }], total, ... }.
 // show: 'all', 'new' or 'activity'. keep: ids to hold on screen even if they no longer qualify.
-export const fetchFeed = (feed, page, sort, pages = 1, show = 'all', keep = []) =>
-  get(`/feed/${feed}?page=${page}&pages=${pages}&sort=${sort}&show=${show}${keep.length ? `&keep=${keep.join(',')}` : ''}`)
+export const fetchFeed = (feed, page, sort, pages = 1, show = 'all', keep = [], tag = '') =>
+  get(`/feed/${feed}?page=${page}&pages=${pages}&sort=${sort}&show=${show}${keep.length ? `&keep=${keep.join(',')}` : ''}${tag ? `&tag=${encodeURIComponent(tag)}` : ''}`)
 export const recordOpen = (id) => post('/opened', { id }) // { prev }: unix seconds of the visit before, or 0
 export const fetchItem = (id) => get(`/item/${id}`) // item with its nested comment tree
 export const fetchKarma = (id) => get(`/item/${id}/karma`) // { total, commenters, known }
