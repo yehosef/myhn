@@ -8,7 +8,8 @@
 // Writes to hn.duckdb and history.duckdb are separate commits (DuckDB cannot write two attached
 // databases in one transaction). A crash between the two can lose a few history rows, so the
 // changelog is best-effort, not gap-free.
-import { run, wall, all, IN_IDS, Mutex } from './db.js'
+import { statSync } from 'node:fs'
+import { run, wall, all, IN_IDS, Mutex, DATA_DIR } from './db.js'
 import { hub } from './hub.js'
 import { siteOf } from './site.js'
 import { tagSummary } from './tags.js'
@@ -75,7 +76,7 @@ let bookmark = 0
 const mustRefresh = new Set() // stored items being fetched again after time away
 const quietIds = new Set() // reply backfill: stored without history rows, notices or "new" counts
 const gone = new Set() // backfill ids HN has nothing for or that kept failing; not asked for again until a restart
-const fill = { running: false, done: false, sweep: 0, cursor: null, stored: 0, missing: null }
+const fill = { running: false, done: false, capped: false, limitGb: Number(process.env.HN_FILL_MAX_GB || 3), sweep: 0, cursor: null, stored: 0, missing: null }
 let itemCount = 0
 let localMax = 0
 let lastChangeAt = 0
@@ -434,7 +435,7 @@ async function crawlKids(startIds, quiet = false) {
     for (const k of kids) {
       if (have.has(k)) next.push(k)
       else if (!quiet) enqueue(k, 2, true)
-      else if (!gone.has(k)) {
+      else if (!gone.has(k) && !fill.capped) {
         quietIds.add(k)
         enqueue(k, 3, true)
       }
@@ -571,6 +572,15 @@ const FILL_CHUNK = 1_500 // parents looked at per step
 const FILL_WAITING_MAX = 20_000 // do not queue more while this many wait
 const FILL_MAX_SWEEPS = 10
 const TOP = 2 ** 31 - 1
+// The backfill stops for good once the main database file reaches this size (HN_FILL_MAX_GB, default 3).
+const dbBytes = () => {
+  try {
+    return statSync(`${DATA_DIR}/hn.duckdb`).size
+  } catch {
+    return 0
+  }
+}
+const overCap = () => dbBytes() >= fill.limitGb * 1024 ** 3
 async function fillReplies() {
   if (await meta.get('fill_done')) {
     fill.done = true
@@ -588,6 +598,10 @@ async function fillReplies() {
         n: FILL_CHUNK,
       })
       if (lo == null) break
+      if (overCap()) {
+        fill.capped = true
+        break
+      }
       const missing = await wall(
         `SELECT k.kid FROM (SELECT unnest(CAST(kids AS INTEGER[])) AS kid FROM items WHERE id >= $lo AND id < $cursor AND kids IS NOT NULL) k
          LEFT JOIN items i ON i.id = k.kid WHERE i.id IS NULL`,
@@ -602,7 +616,13 @@ async function fillReplies() {
       cursor = lo
       fill.cursor = lo
       await meta.set('fill_cursor', lo)
-      while (queues[3].size > FILL_WAITING_MAX) await sleep(1000)
+      while (queues[3].size > FILL_WAITING_MAX && !overCap()) await sleep(1000)
+    }
+    if (fill.capped) {
+      queues[3].clear()
+      quietIds.clear()
+      log(`reply backfill stopped: database reached ${fill.limitGb} GB`)
+      break
     }
     // Let the queue empty, so the next sweep sees what the recursion did not reach.
     const until = now() + 10 * 60_000

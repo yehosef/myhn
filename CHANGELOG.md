@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.16.1 — 2026-12-09
+- The reply backfill stops for good once the database file reaches 3 GB (set another limit with the
+  environment variable HN_FILL_MAX_GB). The status circle shows when it stopped for that reason.
+  Deploy target: local pm2 app `hn-reader` on port 9001 (needs `pm2 restart hn-reader`).
+
 ## 0.16.0 — 2026-12-09
 - Replies that HN lists under stored comments but the reader never stored (about 2.35 million) are fetched
   in the background, newest threads first, at the lowest priority. They appear on story pages as they
