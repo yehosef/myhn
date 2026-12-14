@@ -84,7 +84,7 @@ CREATE TABLE IF NOT EXISTS feeds (
   updated_at BIGINT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS meta (k VARCHAR PRIMARY KEY, v VARCHAR);
--- People and sites the reader follows. kind 'user' (value = HN username) or 'domain' (value = lowercase host, no www).
+-- Following is switched off since 0.19.0; the table keeps who was followed. kind 'user' (value = HN username) or 'domain' (value = lowercase host, no www).
 CREATE TABLE IF NOT EXISTS follows (
   kind VARCHAR NOT NULL, value VARCHAR NOT NULL, created_at BIGINT NOT NULL,
   PRIMARY KEY (kind, value)

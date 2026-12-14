@@ -17,7 +17,7 @@ const tag = computed(() => (typeof route.query.tag === 'string' ? route.query.ta
 const scrolled = ref(false)
 const onScroll = () => (scrolled.value = window.scrollY > SCROLLED_AT)
 const compact = computed(() => scrolled.value && !!feed.value)
-const tabs = Object.keys(FEEDS).filter((k) => k !== 'follows')
+const tabs = Object.keys(FEEDS)
 const showLabel = (key) => (key === 'all' ? 'All stories' : SHOWS[key])
 onMounted(() => {
   window.addEventListener('scroll', onScroll, { passive: true })
@@ -107,13 +107,12 @@ const seenTip = computed(() =>
   <header class="topbar" :class="{ compact }">
     <RouterLink to="/top" class="logo">HN</RouterLink>
     <nav>
-      <HeaderMenu v-if="compact" name="List" :label="tabs.includes(feed) ? FEEDS[feed].title : 'Lists'" :on="tabs.includes(feed)">
+      <HeaderMenu v-if="compact" name="List" :label="FEEDS[feed].title" on>
         <RouterLink v-for="key in tabs" :key="key" :to="`/${key}`" :class="{ chosen: feed === key }">{{ FEEDS[key].title }}</RouterLink>
       </HeaderMenu>
       <template v-else>
         <RouterLink v-for="key in tabs" :key="key" :to="`/${key}`">{{ FEEDS[key].title }}</RouterLink>
       </template>
-      <RouterLink to="/follows">{{ FEEDS.follows.title }}</RouterLink>
       <HeaderMenu v-if="compact" name="Sort" :label="SORTS[sort]">
         <RouterLink v-for="k in sortsFor(feed)" :key="k" :to="sortLink(feed, k, tag)" :class="{ chosen: sort === k }">{{ SORTS[k] }}</RouterLink>
       </HeaderMenu>

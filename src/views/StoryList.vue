@@ -4,13 +4,11 @@ import { fetchFeed, FEEDS, PAGE_SIZE, SORTS, SHOWS, SHOW_TIPS, defaultSort, sort
 import { live, onBatch, onFeed, setShow } from '../live.js'
 import { titleSize } from '../size.js'
 import { trendColor } from '../trend.js'
-import ListManager from '../components/ListManager.vue'
 import Sparkline from '../components/Sparkline.vue'
 import UserName from '../components/UserName.vue'
 import { plural, setTitle } from '../text.js'
 import { sparks, loadSparks } from '../spark.js'
 import { karmas, loadListKarma, shortNumber } from '../karma.js'
-import { follows } from '../follows.js'
 import { noteMarks } from '../marks.js'
 
 const props = defineProps({ feed: String, sort: String, tag: { type: String, default: '' } })
@@ -167,8 +165,6 @@ const title = () => setTitle(FEEDS[props.feed].title)
 title()
 onActivated(title)
 watch(() => live.epoch, () => refresh())
-// Following and unfollowing changes what the Following list contains.
-watch(() => follows.key(), () => props.feed === 'follows' && refresh())
 // Starting over from the first page: another "Show" choice, or a new mark while one is in force.
 function restart() {
   seq++
@@ -225,11 +221,6 @@ const offBatch = onBatch((b) => {
   // Points and comments decide the order of these sorts, so a change can move rows.
   const orderChanged = b.items.some((it) => byId.has(it.id) && (it.score != null || it.descendants != null))
   if ((current.value === 'points' || current.value === 'comments') && orderChanged && live.auto) schedule(2000)
-  // Following is ordered by time, so a newly stored story can land anywhere in it: refetch.
-  if (props.feed === 'follows' && b.items.some((it) => it.created && (it.type === 'story' || it.type === 'poll'))) {
-    if (live.auto) schedule(1000)
-    else waiting.value = true
-  }
 })
 
 // Ranking changes: stories glide to their new rank when live, otherwise a refresh is offered.
@@ -252,13 +243,6 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <ListManager
-    v-if="feed === 'follows'"
-    :store="follows"
-    placeholder="Follow a username or a site (example.com)"
-    button="Follow"
-    empty="Follow people and sites to see all their stories here, newest first."
-  />
   <button v-if="waiting && !live.auto" class="changed" @click="load({ silent: true })">Updates available · click to refresh</button>
 
   <div v-if="tag" class="tag-filter">
@@ -287,7 +271,6 @@ onUnmounted(() => {
   <p v-else-if="loading" class="muted">Loading…</p>
   <p v-else-if="!hasStories && tag" class="muted">No story in this list has the topic "{{ tag }}". Only stories that have been in Top are tagged. <RouterLink :to="noTagLink">Clear the topic</RouterLink></p>
   <p v-else-if="!hasStories && show !== 'all'" class="muted">Nothing new here. <a href="#" @click.prevent="setShow('all')">Show all stories</a></p>
-  <p v-else-if="!hasStories && feed === 'follows'" class="muted">No stories from what you follow yet.</p>
   <p v-else-if="!hasStories" class="muted">Nothing here yet. The first sync is still loading this list.</p>
 
   <template v-else>
@@ -295,7 +278,7 @@ onUnmounted(() => {
       <div class="page-gutter"><span class="page-label" :title="`Page ${pg.page}`">{{ pg.page }}</span></div>
       <TransitionGroup tag="ol" name="flip" class="stories">
         <li v-for="s in pg.stories" :key="s.id" class="story" :class="{ flash: flash[s.id], seen: s.seen, unseen: live.seenAt && !s.seen, 'has-new': s.seen && s.newComments }">
-          <span v-if="feed !== 'follows'" class="rank" :title="rankTitle(s)">{{ s.rank }}.</span>
+          <span class="rank" :title="rankTitle(s)">{{ s.rank }}.</span>
           <div class="body">
             <div class="title" :style="titleStyle(s)">
               <a v-if="s.url" :href="s.url" target="_blank" rel="noopener">{{ s.title }}</a>
@@ -313,7 +296,6 @@ onUnmounted(() => {
                 <UserName :name="s.by" />
               </template>
               {{ timeAgo(s.time) }}
-              <span v-if="s.why" class="why">via {{ s.why.kind === 'user' ? 'following' : 'site' }} {{ s.why.value }}</span>
               <template v-if="s.type !== 'job'">
                 | <RouterLink :to="`/item/${s.id}`">{{ s.descendants ? plural(s.descendants, 'comment') : 'discuss' }}<span v-if="s.newComments" class="new-count"> ({{ s.newComments }} new)</span></RouterLink>
                 <Sparkline v-if="live.sparklines && s.descendants" :data="sparks[s.id]?.comments" :current="s.descendants" kind="comments" />

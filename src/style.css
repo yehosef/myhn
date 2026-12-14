@@ -186,25 +186,6 @@ a.tag:hover { background: #e6edf3; border-color: #9fb0c0; color: #1f2933; text-d
 }
 .live:hover .pop, .live:focus .pop { display: block; }
 
-/* following */
-.follow-btn {
-  margin-left: 6px; padding: 0 8px; font: inherit; font-size: 11px; cursor: pointer;
-  background: #fff; border: 1px solid var(--accent); color: #a34400; border-radius: 10px;
-}
-.follow-btn.on { background: var(--accent); color: #fff; }
-.follow-btn:disabled { opacity: 0.6; cursor: default; }
-.follow-manager { margin: 4px 0 12px; }
-.follow-manager form { display: flex; gap: 6px; }
-.follow-manager input { flex: 1; max-width: 320px; padding: 3px 8px; font: inherit; border: 1px solid #ccc; border-radius: 3px; }
-.follow-manager form button { padding: 3px 12px; font: inherit; cursor: pointer; background: #fff; border: 1px solid var(--accent); color: #a34400; border-radius: 3px; }
-.follow-manager form button:disabled { opacity: 0.5; cursor: default; }
-.chips { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; padding: 0; }
-.chips li { display: flex; align-items: center; gap: 4px; padding: 1px 4px 1px 9px; background: #fff; border: 1px solid #e3e3d8; border-radius: 11px; font-size: 12px; }
-.chips li.domain { background: #f3f7fb; }
-.chips li button { border: 0; background: none; cursor: pointer; color: var(--muted); font-size: 14px; line-height: 1; padding: 0 4px; }
-.chips li button:hover { color: #d22; }
-.story .why { margin-left: 6px; color: #a34400; }
-
 /* sorting */
 .sortbar { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; margin: 2px 0 8px; font-size: 12px; color: var(--muted); }
 .sortbar a { color: var(--muted); }

@@ -5,7 +5,6 @@ import { fileURLToPath } from 'node:url'
 import { all, get, IN_IDS, closeAll } from './db.js'
 import { hub } from './hub.js'
 import { summaryState, startSummary } from './summary.js'
-import { listFollows, addFollow, removeFollow, followsPage, parseTarget } from './follows.js'
 import { getSeen, setSeen, recordOpen, annotate, SHOW } from './seen.js'
 import { sparks, MAX_IDS } from './spark.js'
 import { commentKarma, listKarma, karmaOf, person } from './karma.js'
@@ -125,34 +124,6 @@ async function feedPage(feed, page, sort = 'rank', count = 1, show = null, keep 
   await annotate(shown, feed)
   await addTags(shown)
   return { feed, pageSize: PAGE_SIZE, sort, total, updatedAt: row.updated_at, pages: pagesOf(page, chunks) }
-}
-
-// Followed users and domains, newest stories first. Each story says which follow brought it in.
-const FOLLOWS_FILTER_LIMIT = 2000 // "Show new" looks this far down the list
-async function followsFeed(page, sort, count = 1, show = null, keep = new Set(), tag = null) {
-  const story = (r) => ({ ...pub(r), why: { kind: r.why_kind, value: r.why_value } })
-  const wanted = SHOW[show]
-  let total
-  let stories
-  if (wanted || tag) {
-    const { rows } = await followsPage(1, FOLLOWS_FILTER_LIMIT, sort)
-    let list = await annotate(rows.map(story))
-    if (wanted) list = list.filter((s) => wanted(s) || keep.has(s.id))
-    if (tag) list = (await addTags(list)).filter((s) => s.tags?.includes(tag))
-    total = list.length
-    stories = list.slice((page - 1) * PAGE_SIZE, (page - 1 + count) * PAGE_SIZE)
-  } else {
-    const found = await followsPage(page, PAGE_SIZE, sort, count)
-    total = found.total
-    stories = await annotate(found.rows.map(story))
-  }
-  await addTags(stories)
-  const chunks = []
-  for (let i = 0; i < count; i++) {
-    const part = stories.slice(i * PAGE_SIZE, (i + 1) * PAGE_SIZE)
-    chunks.push({ ids: part.map((s) => s.id), stories: part })
-  }
-  return { feed: 'follows', pageSize: PAGE_SIZE, sort, total, updatedAt: Date.now(), pages: pagesOf(page, chunks) }
 }
 
 // ------------------------------------------------------------------ item + comment tree
@@ -298,28 +269,6 @@ const tagParam = (url) => {
 }
 const keepParam = (url) => new Set((url.searchParams.get('keep') ?? '').split(',').slice(0, MAX_IDS).map(Number))
 
-// GET lists; POST adds and DELETE removes, both only from this computer.
-async function listApi(req, server, { list, add, remove }) {
-  if (req.method === 'GET') return json(await list())
-  if (!localOnly(req, server)) return json({ error: 'This can only be changed from the computer running the reader' }, 403)
-  const body = await req.json().catch(() => ({}))
-  if (req.method === 'POST') {
-    const t = parseTarget(body.target)
-    if (!t) return json({ error: 'Enter an HN username (letters, digits, - and _) or a domain like example.com' }, 400)
-    try {
-      return json(await add(t.kind, t.value))
-    } catch (e) {
-      return json({ error: e.message }, 400)
-    }
-  }
-  if (req.method === 'DELETE') {
-    if (!['user', 'domain'].includes(body.kind) || !body.value) return json({ error: 'kind and value required' }, 400)
-    await remove(body.kind, body.value)
-    return json({ ok: true })
-  }
-  return json({ error: 'method not allowed' }, 405)
-}
-
 async function api(req, url, server) {
   const p = url.pathname
   let m
@@ -372,11 +321,6 @@ async function api(req, url, server) {
   if (p === '/api/person') {
     const found = await person(url.searchParams.get('name') ?? '')
     return found ? json(found) : json({ error: 'not found' }, 404)
-  }
-  if (p === '/api/follows') return listApi(req, server, { list: listFollows, add: addFollow, remove: removeFollow })
-  if (p === '/api/feed/follows') {
-    const sort = url.searchParams.get('sort')
-    return json(await followsFeed(pageParam(url), SORTS[sort] ? sort : 'new', countParam(url), url.searchParams.get('show'), keepParam(url), tagParam(url)))
   }
   if ((m = p.match(/^\/api\/feed\/(\w+)$/))) {
     if (!FEEDS[m[1]]) return json({ error: 'unknown feed' }, 404)

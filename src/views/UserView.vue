@@ -1,8 +1,6 @@
 <script setup>
 import { ref, computed, watch } from 'vue'
 import { fetchUser, timeAgo, SORTS } from '../api.js'
-import ListToggle from '../components/ListToggle.vue'
-import { follows } from '../follows.js'
 import { live } from '../live.js'
 import { noteMarks } from '../marks.js'
 import { useRouter } from 'vue-router'
@@ -36,7 +34,7 @@ watch(
   <p v-if="error" class="error">{{ error }}</p>
   <p v-else-if="!user" class="muted">Loading…</p>
   <section v-else class="user">
-    <h1>{{ user.id }} <ListToggle :store="follows" kind="user" :value="user.id" off="Follow" on="Following" tip="Show stories in Following from" /></h1>
+    <h1>{{ user.id }}</h1>
     <p class="meta">created {{ timeAgo(user.created) }} · {{ (user.karma ?? 0).toLocaleString() }} karma · {{ plural(user.submittedCount, 'submission') }}</p>
     <div v-if="user.about" class="text" @click="textLink($event, router)" v-html="user.about"></div>
     <h2 v-if="user.stories.length">Recent stories</h2>

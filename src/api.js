@@ -6,12 +6,11 @@ export const FEEDS = {
   ask: { title: 'Ask' },
   show: { title: 'Show' },
   jobs: { title: 'Jobs' },
-  follows: { title: 'Following' },
 }
 
 export const PAGE_SIZE = 30
 
-// Sort orders offered on story lists. 'rank' is a feed's own order; Following has no rank, so it starts at 'new'.
+// Sort orders offered on story lists. 'rank' is a feed's own order.
 export const SORTS = {
   rank: 'Rank',
   points: 'Points',
@@ -19,10 +18,10 @@ export const SORTS = {
   new: 'Newest',
   old: 'Oldest',
 }
-export const defaultSort = (feed) => (feed === 'follows' ? 'new' : 'rank')
-// Following has no rank; jobs have neither points nor comments.
+export const defaultSort = () => 'rank'
+// Jobs have neither points nor comments.
 export const sortsFor = (feed) =>
-  Object.keys(SORTS).filter((k) => !(feed === 'follows' && k === 'rank') && !(feed === 'jobs' && (k === 'points' || k === 'comments')))
+  Object.keys(SORTS).filter((k) => !(feed === 'jobs' && (k === 'points' || k === 'comments')))
 // Choosing a sort order keeps the topic filter.
 export const sortLink = (feed, key, tag) => ({ query: { ...(key === defaultSort(feed) ? {} : { sort: key }), ...(tag ? { tag } : {}) } })
 export const SHOWS = { all: 'All', new: 'New stories', activity: 'Anything new' }
