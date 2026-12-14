@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.19.2 — 2026-12-14
+- Fixed: the summarizer could not open any article whose link starts with "www.".
+- When an article still cannot be read, its summary now says so on its first line: either "from a
+  search on the title, this looks like the story", or that the search didn't find it. It no longer
+  fills the gap with related topics.
+  Deploy target: local pm2 app `hn-reader` on port 9001 (needs `pm2 restart hn-reader`).
+
 ## 0.19.1 — 2026-12-14
 - Fixed: with several reader tabs open (six in Chrome), further pages and clicks hung. All tabs now
   share one live-update connection.
