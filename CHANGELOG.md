@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.19.0 — 2026-12-14
+- Save and Read later: a bookmark and a clock on every story (and on its page). Each has its own list
+  in the header.
+- Read later: a story you add gets its article summarized by Claude, shown under its title. It stays
+  until you press Done; "Clear all" empties the list, and removals can be undone.
+- Following is removed for now: the Following list and the Follow buttons are gone. Who was followed
+  is still stored.
+  Deploy target: local pm2 app `hn-reader` on port 9001 (needs `bun run build` and `pm2 restart hn-reader`).
+
 ## 0.18.0 — 2026-12-14
 - Scrolling a list moves Sort and Show into the header. The list links, Sort and Show each shrink to
   the current choice; hover or click one for the others.

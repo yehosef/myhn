@@ -7,6 +7,7 @@
 import { run, get } from './db.js'
 import { publicHost } from './public-url.js'
 import { CLAUDE, CWD, childEnv } from './claude.js'
+import { awaitingSummary, isLater, noteSummaryStarted } from './saved.js'
 
 const MODEL = process.env.HN_SUMMARY_MODEL || 'sonnet'
 const TIMEOUT_MS = 180_000
@@ -16,7 +17,7 @@ const MAX_PER_DAY = 50
 const MAX_USD = '0.25' // per summary
 const started = [] // times of the summaries started in the last day
 
-const jobs = new Map() // item id -> { status: 'queued' | 'running' | 'error', startedAt, error }
+const jobs = new Map() // item id -> { status: 'queued' | 'running' | 'error', startedAt, error, auto }
 const waiting = []
 let active = 0
 
@@ -76,9 +77,12 @@ async function runClaude(item) {
 
 async function work(id) {
   const job = jobs.get(id)
-  job.status = 'running'
-  job.startedAt = Date.now()
   try {
+    // Taken off Read later while it waited: spend nothing.
+    if (job.auto && !(await isLater(id))) return void jobs.delete(id)
+    job.status = 'running'
+    job.startedAt = Date.now()
+    if (job.auto) await noteSummaryStarted(id)
     const item = await get('SELECT id, url, title FROM items WHERE id = $id', { id })
     const r = await runClaude(item)
     await run('INSERT OR REPLACE INTO summaries VALUES ($id,$url,$summary,$model,$cost,$seconds,$ts)', {
@@ -119,16 +123,39 @@ export async function startSummary(id, { force = false } = {}) {
   if (!item) throw new Error('Story not found')
   if (!item.url) throw new Error('This story has no article link to summarize')
   const job = jobs.get(id)
-  if (job && job.status !== 'error') return summaryState(id)
+  if (job && job.status !== 'error') {
+    // Asked for by hand while it waits its automatic turn: it goes next.
+    const i = waiting.indexOf(id)
+    if (i >= 0) waiting.unshift(...waiting.splice(i, 1))
+    return summaryState(id)
+  }
   if (!force && (await get('SELECT 1 AS x FROM summaries WHERE item_id = $id', { id }))) return summaryState(id)
   if (!(await Bun.file(CLAUDE).exists())) throw new Error('The claude command was not found on this machine')
   await publicHost(item.url) // refuse before queueing
-  if (waiting.length >= MAX_WAITING) throw new Error('Several summaries are already waiting; try again in a minute')
-  while (started.length && started[0] < Date.now() - 86_400_000) started.shift()
-  if (started.length >= MAX_PER_DAY) throw new Error(`Daily limit of ${MAX_PER_DAY} summaries reached`)
+  if (waiting.filter((x) => !jobs.get(x)?.auto).length >= MAX_WAITING) throw new Error('Several summaries are already waiting; try again in a minute')
+  if (spentToday() >= MAX_PER_DAY) throw new Error(`Daily limit of ${MAX_PER_DAY} summaries reached`)
   started.push(Date.now())
   jobs.set(id, { status: 'queued' })
-  waiting.push(id)
+  waiting.unshift(id) // ahead of the automatic ones
   pump()
   return summaryState(id)
+}
+
+function spentToday() {
+  while (started.length && started[0] < Date.now() - 86_400_000) started.shift()
+  return started.length
+}
+
+/** Queue the summaries Read later is still missing, up to the daily limit. The rest wait for tomorrow. */
+export async function summarizeLater() {
+  const ids = await awaitingSummary()
+  if (!ids.length || !(await Bun.file(CLAUDE).exists())) return
+  for (const id of ids) {
+    if (spentToday() >= MAX_PER_DAY) break
+    if (jobs.has(id)) continue
+    started.push(Date.now())
+    jobs.set(id, { status: 'queued', auto: true })
+    waiting.push(id)
+  }
+  pump()
 }

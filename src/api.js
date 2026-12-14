@@ -6,22 +6,26 @@ export const FEEDS = {
   ask: { title: 'Ask' },
   show: { title: 'Show' },
   jobs: { title: 'Jobs' },
+  // The reader's own lists: no HN ranking, ordered by when a story was added.
+  later: { title: 'Read later', own: true },
+  saved: { title: 'Saved', own: true },
 }
 
 export const PAGE_SIZE = 30
 
-// Sort orders offered on story lists. 'rank' is a feed's own order.
+// Sort orders offered on story lists. 'rank' is an HN list's own order, 'added' that of the reader's lists.
 export const SORTS = {
   rank: 'Rank',
+  added: 'Added',
   points: 'Points',
   comments: 'Comments',
   new: 'Newest',
   old: 'Oldest',
 }
-export const defaultSort = () => 'rank'
+export const defaultSort = (feed) => (FEEDS[feed]?.own ? 'added' : 'rank')
 // Jobs have neither points nor comments.
 export const sortsFor = (feed) =>
-  Object.keys(SORTS).filter((k) => !(feed === 'jobs' && (k === 'points' || k === 'comments')))
+  Object.keys(SORTS).filter((k) => k !== (FEEDS[feed]?.own ? 'rank' : 'added') && !(feed === 'jobs' && (k === 'points' || k === 'comments')))
 // Choosing a sort order keeps the topic filter.
 export const sortLink = (feed, key, tag) => ({ query: { ...(key === defaultSort(feed) ? {} : { sort: key }), ...(tag ? { tag } : {}) } })
 export const SHOWS = { all: 'All', new: 'New stories', activity: 'Anything new' }

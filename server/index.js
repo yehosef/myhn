@@ -4,7 +4,8 @@ import { join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { all, get, IN_IDS, closeAll } from './db.js'
 import { hub } from './hub.js'
-import { summaryState, startSummary } from './summary.js'
+import { summaryState, startSummary, summarizeLater } from './summary.js'
+import { KINDS, savedIds, savedRows, addSaved, removeSaved, restoreSaved, markRead } from './saved.js'
 import { getSeen, setSeen, recordOpen, annotate, SHOW } from './seen.js'
 import { sparks, MAX_IDS } from './spark.js'
 import { commentKarma, listKarma, karmaOf, person } from './karma.js'
@@ -124,6 +125,54 @@ async function feedPage(feed, page, sort = 'rank', count = 1, show = null, keep 
   await annotate(shown, feed)
   await addTags(shown)
   return { feed, pageSize: PAGE_SIZE, sort, total, updatedAt: row.updated_at, pages: pagesOf(page, chunks) }
+}
+
+// ------------------------------------------------------------------ the reader's own lists
+
+// Read later and Saved. Their own order is latest addition first; a row is "seen" once opened from here.
+async function savedFeed(kind, page, sort, count = 1, tag = null) {
+  let list = (await savedRows(kind)).map((r) => ({ ...pub(r), read: !!r.read_at }))
+  await annotate(list)
+  for (const s of list) s.seen = s.read
+  if (tag) list = (await addTags(list)).filter((s) => s.tags?.includes(tag))
+  if (SORTS[sort]) list.sort(SORTS[sort])
+  const chunks = []
+  for (let i = 0; i < count; i++) {
+    const start = (page - 1 + i) * PAGE_SIZE
+    const part = list.slice(start, start + PAGE_SIZE)
+    chunks.push({ ids: part.map((s) => s.id), stories: part })
+  }
+  const shown = chunks.flatMap((c) => c.stories)
+  await addTags(shown)
+  if (kind === 'later') for (const s of shown) if (s.url) s.summary = await summaryState(s.id)
+  return { feed: kind, pageSize: PAGE_SIZE, sort, total: list.length, updatedAt: Date.now(), pages: pagesOf(page, chunks) }
+}
+
+// GET: which stories are on the lists. POST adds, undoes a removal, or notes a read; DELETE removes.
+async function savedApi(req, server) {
+  if (req.method === 'GET') return json(await savedIds())
+  if (!localOnly(req, server)) return json({ error: 'This can only be changed from the computer running the reader' }, 403)
+  const body = await req.json().catch(() => ({}))
+  const valid = (id) => Number.isInteger(id) && id > 0 && id < 2 ** 31
+  if (req.method === 'POST' && body.read && valid(body.id)) {
+    await markRead(body.id)
+    return json({ ok: true })
+  }
+  const ids = Array.isArray(body.ids) ? body.ids : [body.id]
+  if (!KINDS.includes(body.kind) || !ids.length || !ids.every(valid)) return json({ error: 'kind and id required' }, 400)
+  if (req.method === 'DELETE') await removeSaved(ids, body.kind)
+  else if (req.method !== 'POST') return json({ error: 'method not allowed' }, 405)
+  else if (body.undo) await restoreSaved(ids, body.kind)
+  else {
+    try {
+      await addSaved(ids[0], body.kind)
+    } catch (e) {
+      return json({ error: e.message }, 400)
+    }
+  }
+  // Summaries for Read later start by themselves (they spend Claude usage, hence the check above).
+  if (req.method === 'POST' && body.kind === 'later') await summarizeLater()
+  return json({ ok: true })
 }
 
 // ------------------------------------------------------------------ item + comment tree
@@ -322,6 +371,10 @@ async function api(req, url, server) {
     const found = await person(url.searchParams.get('name') ?? '')
     return found ? json(found) : json({ error: 'not found' }, 404)
   }
+  if (p === '/api/saved') return savedApi(req, server)
+  if ((m = p.match(/^\/api\/feed\/(later|saved)$/))) {
+    return json(await savedFeed(m[1], pageParam(url), url.searchParams.get('sort'), countParam(url), tagParam(url)))
+  }
   if ((m = p.match(/^\/api\/feed\/(\w+)$/))) {
     if (!FEEDS[m[1]]) return json({ error: 'unknown feed' }, 404)
     const sort = url.searchParams.get('sort')
@@ -405,5 +458,9 @@ for (const sig of ['SIGINT', 'SIGTERM']) {
 }
 
 await start()
+// Read-later summaries left over from before, or held back by the daily limit.
+const catchUpSummaries = () => summarizeLater().catch((e) => console.error(new Date().toISOString(), 'read-later summaries', e.message))
+catchUpSummaries()
+setInterval(catchUpSummaries, 3_600_000)
 startTagging().catch((e) => console.error(new Date().toISOString(), 'tagging did not start', e.message))
 console.log(`hn-reader listening on http://localhost:${server.port}`)

@@ -6,6 +6,9 @@ import { titleSize } from '../size.js'
 import { trendColor } from '../trend.js'
 import Sparkline from '../components/Sparkline.vue'
 import UserName from '../components/UserName.vue'
+import SaveButtons from '../components/SaveButtons.vue'
+import RowSummary from '../components/RowSummary.vue'
+import { saved, remove, undo, markRead, error as saveError } from '../saved.js'
 import { plural, setTitle } from '../text.js'
 import { sparks, loadSparks } from '../spark.js'
 import { karmas, loadListKarma, shortNumber } from '../karma.js'
@@ -15,8 +18,9 @@ const props = defineProps({ feed: String, sort: String, tag: { type: String, def
 
 // Sorted or filtered lists are rebuilt by the server, so live changes refetch instead of moving rows by hand.
 const current = computed(() => props.sort || defaultSort(props.feed))
+const own = computed(() => !!FEEDS[props.feed].own) // Read later or Saved
 const sorted = computed(() => current.value !== defaultSort(props.feed))
-const show = computed(() => (live.seenAt ? live.show : 'all')) // without a mark everything is new
+const show = computed(() => (live.seenAt && !own.value ? live.show : 'all')) // without a mark everything is new
 const filtered = computed(() => show.value !== 'all' || !!props.tag)
 // A sorted or filtered list is rebuilt by the server, so any ranking change can alter it. Each story
 // keeps the number it holds in the list itself (s.rank).
@@ -165,6 +169,28 @@ const title = () => setTitle(FEEDS[props.feed].title)
 title()
 onActivated(title)
 watch(() => live.epoch, () => refresh())
+// Adding, Done, unsave and Undo change what the reader's own lists contain.
+watch(
+  () => saved.version,
+  () => own.value && refresh(),
+)
+// Clear all empties the whole list, not only the rows loaded.
+async function clearAll() {
+  const res = await fetch('/api/saved')
+  remove((await res.json())[props.feed], props.feed)
+}
+function opened(s) {
+  if (!own.value) return
+  s.seen = true
+  markRead(s.id)
+}
+// Look again while a summary is being written.
+let summaryTimer = null
+watch(allStories, (list) => {
+  clearTimeout(summaryTimer)
+  if (list.some((s) => ['queued', 'running'].includes(s.summary?.status))) summaryTimer = setTimeout(() => refresh(), 4000)
+})
+onUnmounted(() => clearTimeout(summaryTimer))
 // Starting over from the first page: another "Show" choice, or a new mark while one is in force.
 function restart() {
   seq++
@@ -254,7 +280,8 @@ onUnmounted(() => {
   <nav class="sortbar">
     Sort:
     <RouterLink v-for="k in sortsFor(feed)" :key="k" :to="sortLink(feed, k, tag)" :class="{ active: current === k }">{{ SORTS[k] }}</RouterLink>
-    <span v-if="live.seenAt" class="show" role="group" aria-label="Which stories to show">
+    <button v-if="feed === 'later' && total" class="clear-all" @click="clearAll">Clear all</button>
+    <span v-if="live.seenAt && !own" class="show" role="group" aria-label="Which stories to show">
       Show:
       <button
         v-for="(label, key) in SHOWS"
@@ -267,10 +294,17 @@ onUnmounted(() => {
     </span>
   </nav>
 
+  <p v-if="saveError.text" class="error">{{ saveError.text }}</p>
+  <p v-if="saved.removed?.kind === feed" class="undo-bar">
+    Removed {{ saved.removed.ids.length === 1 ? '1 story' : `${saved.removed.ids.length} stories` }} · <button class="link" @click="undo">Undo</button>
+  </p>
+
   <p v-if="error && !hasStories" class="error">{{ error }}</p>
   <p v-else-if="loading" class="muted">Loading…</p>
   <p v-else-if="!hasStories && tag" class="muted">No story in this list has the topic "{{ tag }}". Only stories that have been in Top are tagged. <RouterLink :to="noTagLink">Clear the topic</RouterLink></p>
   <p v-else-if="!hasStories && show !== 'all'" class="muted">Nothing new here. <a href="#" @click.prevent="setShow('all')">Show all stories</a></p>
+  <p v-else-if="!hasStories && feed === 'later'" class="muted">Nothing to read. Press the clock beside a story to queue it here; its article gets summarized.</p>
+  <p v-else-if="!hasStories && feed === 'saved'" class="muted">Nothing saved. Press the bookmark beside a story to keep it here.</p>
   <p v-else-if="!hasStories" class="muted">Nothing here yet. The first sync is still loading this list.</p>
 
   <template v-else>
@@ -278,11 +312,11 @@ onUnmounted(() => {
       <div class="page-gutter"><span class="page-label" :title="`Page ${pg.page}`">{{ pg.page }}</span></div>
       <TransitionGroup tag="ol" name="flip" class="stories">
         <li v-for="s in pg.stories" :key="s.id" class="story" :class="{ flash: flash[s.id], seen: s.seen, unseen: live.seenAt && !s.seen, 'has-new': s.seen && s.newComments }">
-          <span class="rank" :title="rankTitle(s)">{{ s.rank }}.</span>
+          <span v-if="!own" class="rank" :title="rankTitle(s)">{{ s.rank }}.</span>
           <div class="body">
             <div class="title" :style="titleStyle(s)">
-              <a v-if="s.url" :href="s.url" target="_blank" rel="noopener">{{ s.title }}</a>
-              <RouterLink v-else :to="`/item/${s.id}`">{{ s.title }}</RouterLink>
+              <a v-if="s.url" :href="s.url" target="_blank" rel="noopener" @click="opened(s)" @auxclick="opened(s)">{{ s.title }}</a>
+              <RouterLink v-else :to="`/item/${s.id}`" @click="opened(s)">{{ s.title ?? '[deleted]' }}</RouterLink>
               <span v-if="domain(s.url)" class="domain">({{ domain(s.url) }})</span>
             </div>
             <div v-if="live.tags && s.tags?.length" class="tags" :title="s.tagNames?.length ? `About: ${s.tagNames.join(', ')}` : ''">
@@ -297,14 +331,16 @@ onUnmounted(() => {
               </template>
               {{ timeAgo(s.time) }}
               <template v-if="s.type !== 'job'">
-                | <RouterLink :to="`/item/${s.id}`">{{ s.descendants ? plural(s.descendants, 'comment') : 'discuss' }}<span v-if="s.newComments" class="new-count"> ({{ s.newComments }} new)</span></RouterLink>
+                | <RouterLink :to="`/item/${s.id}`" @click="opened(s)">{{ s.descendants ? plural(s.descendants, 'comment') : 'discuss' }}<span v-if="s.newComments" class="new-count"> ({{ s.newComments }} new)</span></RouterLink>
                 <Sparkline v-if="live.sparklines && s.descendants" :data="sparks[s.id]?.comments" :current="s.descendants" kind="comments" />
                 <span v-if="live.listKarma && s.descendants && karmas[s.id]?.total" class="karma" :title="karmaTip(karmas[s.id])">
                   · {{ shortNumber(karmas[s.id].total) }}{{ karmas[s.id].known < karmas[s.id].commenters ? '+' : '' }} karma
                 </span>
               </template>
             </div>
+            <RowSummary v-if="feed === 'later' && s.summary" :id="s.id" :state="s.summary" @changed="refresh()" />
           </div>
+          <SaveButtons :id="s.id" :done="feed === 'later'" />
         </li>
       </TransitionGroup>
     </section>
@@ -312,7 +348,7 @@ onUnmounted(() => {
     <div ref="sentinel" class="sentinel">
       <span v-if="error" class="error">{{ error }} · <a href="#" @click.prevent="error = ''; loadMore()">retry</a></span>
       <span v-else-if="hasMore">{{ loadingMore ? 'Loading more…' : '' }}</span>
-      <span v-else>End of list · {{ total.toLocaleString() }} stories</span>
+      <span v-else>End of list · {{ total.toLocaleString() }} {{ total === 1 ? 'story' : 'stories' }}</span>
     </div>
   </template>
 </template>

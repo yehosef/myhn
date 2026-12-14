@@ -3,6 +3,7 @@ import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { FEEDS, SORTS, SHOWS, SHOW_TIPS, defaultSort, sortsFor, sortLink, agoSeconds, timeAgo } from './api.js'
 import HeaderMenu from './components/HeaderMenu.vue'
+import { saved } from './saved.js'
 import { jump } from './jump.js'
 import { live, setAuto, setSizeByScore, setTrendColors, setSparklines, setListKarma, setNameKarma, setTags, setSeen, setShow } from './live.js'
 import { setTagging } from './api.js'
@@ -18,6 +19,9 @@ const scrolled = ref(false)
 const onScroll = () => (scrolled.value = window.scrollY > SCROLLED_AT)
 const compact = computed(() => scrolled.value && !!feed.value)
 const tabs = Object.keys(FEEDS)
+const tabTitle = (key) => (key === 'later' && saved.later.size ? `${FEEDS[key].title} (${saved.later.size})` : FEEDS[key].title)
+// The reader's own lists have no Show choice.
+const canShow = computed(() => compact.value && !!live.seenAt && !FEEDS[feed.value].own)
 const showLabel = (key) => (key === 'all' ? 'All stories' : SHOWS[key])
 onMounted(() => {
   window.addEventListener('scroll', onScroll, { passive: true })
@@ -108,15 +112,15 @@ const seenTip = computed(() =>
     <RouterLink to="/top" class="logo">HN</RouterLink>
     <nav>
       <HeaderMenu v-if="compact" name="List" :label="FEEDS[feed].title" on>
-        <RouterLink v-for="key in tabs" :key="key" :to="`/${key}`" :class="{ chosen: feed === key }">{{ FEEDS[key].title }}</RouterLink>
+        <RouterLink v-for="key in tabs" :key="key" :to="`/${key}`" :class="{ chosen: feed === key }">{{ tabTitle(key) }}</RouterLink>
       </HeaderMenu>
       <template v-else>
-        <RouterLink v-for="key in tabs" :key="key" :to="`/${key}`">{{ FEEDS[key].title }}</RouterLink>
+        <RouterLink v-for="key in tabs" :key="key" :to="`/${key}`">{{ tabTitle(key) }}</RouterLink>
       </template>
       <HeaderMenu v-if="compact" name="Sort" :label="SORTS[sort]">
         <RouterLink v-for="k in sortsFor(feed)" :key="k" :to="sortLink(feed, k, tag)" :class="{ chosen: sort === k }">{{ SORTS[k] }}</RouterLink>
       </HeaderMenu>
-      <HeaderMenu v-if="compact && live.seenAt" class="show-narrow" name="Show" :label="showLabel(live.show)">
+      <HeaderMenu v-if="canShow" class="show-narrow" name="Show" :label="showLabel(live.show)">
         <button v-for="(label, key) in SHOWS" :key="key" :class="{ chosen: live.show === key }" :title="SHOW_TIPS[key]" @click="setShow(key)">{{ label }}</button>
       </HeaderMenu>
     </nav>
@@ -131,7 +135,7 @@ const seenTip = computed(() =>
       <button v-if="undo !== null" class="undo" @click="markSeen(undo)">Undo</button>
       <span v-if="seenError" class="seen-error" :title="seenError">Failed</span>
     </div>
-    <HeaderMenu v-if="compact && live.seenAt" class="show-wide" name="Show" :label="showLabel(live.show)">
+    <HeaderMenu v-if="canShow" class="show-wide" name="Show" :label="showLabel(live.show)">
       <button v-for="(label, key) in SHOWS" :key="key" :class="{ chosen: live.show === key }" :title="SHOW_TIPS[key]" @click="setShow(key)">{{ label }}</button>
     </HeaderMenu>
     <div class="right">

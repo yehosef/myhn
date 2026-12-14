@@ -7,6 +7,7 @@ import { countNew } from '../tree.js'
 import { markCovers } from '../marks.js'
 import HistoryChart from '../components/HistoryChart.vue'
 import Summary from '../components/Summary.vue'
+import SaveButtons from '../components/SaveButtons.vue'
 import UserName from '../components/UserName.vue'
 import { useRouter } from 'vue-router'
 import { plural, setTitle, textLink } from '../text.js'
@@ -124,6 +125,7 @@ onUnmounted(() => {
       <span v-else>{{ item.title ?? (item.type === 'comment' ? 'Comment' : '') }}</span>
       <span v-if="domain(item.url)" class="domain">({{ domain(item.url) }})</span>
     </h1>
+    <SaveButtons v-if="item.type !== 'comment'" :id="item.id" labels />
     <div v-if="live.tags && item.tags?.length" class="tags" :title="item.tagNames?.length ? `About: ${item.tagNames.join(', ')}` : ''">
       <RouterLink v-for="t in item.tags" :key="t" :to="{ path: '/top', query: { tag: t } }" class="tag" :class="{ unsure: item.tagsUnsure }" :title="`Stories about ${t} in Top`">{{ t }}</RouterLink>
     </div>

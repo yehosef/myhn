@@ -99,6 +99,15 @@ CREATE TABLE IF NOT EXISTS summaries (
 -- Story pages the reader has opened: last time and the visit before it (unix seconds).
 CREATE TABLE IF NOT EXISTS opened (item_id INTEGER PRIMARY KEY, opened_at BIGINT NOT NULL, prev_at BIGINT NOT NULL);
 
+-- Stories the reader kept (see saved.js). kind: 'later' (to read) | 'saved' (long term). Times in ms.
+-- removed_at keeps a row after Done or unsave; read_at: opened from that list; summarized_at: when the
+-- automatic summary was started.
+CREATE TABLE IF NOT EXISTS saved (
+  item_id INTEGER NOT NULL, kind VARCHAR NOT NULL, added_at BIGINT NOT NULL,
+  removed_at BIGINT, read_at BIGINT, summarized_at BIGINT,
+  PRIMARY KEY (item_id, kind)
+);
+
 -- Topic tags and names for stories in the Top list (see tags.js). pos: the model's order, most central first.
 CREATE TABLE IF NOT EXISTS tags (
   item_id INTEGER NOT NULL, tag VARCHAR NOT NULL, kind VARCHAR NOT NULL, pos INTEGER NOT NULL,   -- kind: 'topic' | 'name'
