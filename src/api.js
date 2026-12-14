@@ -23,6 +23,10 @@ export const defaultSort = (feed) => (feed === 'follows' ? 'new' : 'rank')
 // Following has no rank; jobs have neither points nor comments.
 export const sortsFor = (feed) =>
   Object.keys(SORTS).filter((k) => !(feed === 'follows' && k === 'rank') && !(feed === 'jobs' && (k === 'points' || k === 'comments')))
+// Choosing a sort order keeps the topic filter.
+export const sortLink = (feed, key, tag) => ({ query: { ...(key === defaultSort(feed) ? {} : { sort: key }), ...(tag ? { tag } : {}) } })
+export const SHOWS = { all: 'All', new: 'New stories', activity: 'Anything new' }
+export const SHOW_TIPS = { all: 'Every story', new: 'Only stories you have not seen', activity: 'Unseen stories, and seen ones with new comments' }
 
 async function get(path) {
   const res = await fetch(`/api${path}`)

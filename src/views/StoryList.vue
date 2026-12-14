@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed, watch, nextTick, onMounted, onUnmounted, onActivated, onDeactivated } from 'vue'
-import { fetchFeed, FEEDS, PAGE_SIZE, SORTS, defaultSort, sortsFor, domain, timeAgo } from '../api.js'
+import { fetchFeed, FEEDS, PAGE_SIZE, SORTS, SHOWS, SHOW_TIPS, defaultSort, sortsFor, sortLink, domain, timeAgo } from '../api.js'
 import { live, onBatch, onFeed, setShow } from '../live.js'
 import { titleSize } from '../size.js'
 import { trendColor } from '../trend.js'
@@ -18,13 +18,11 @@ const props = defineProps({ feed: String, sort: String, tag: { type: String, def
 // Sorted or filtered lists are rebuilt by the server, so live changes refetch instead of moving rows by hand.
 const current = computed(() => props.sort || defaultSort(props.feed))
 const sorted = computed(() => current.value !== defaultSort(props.feed))
-const SHOWS = { all: 'All', new: 'New stories', activity: 'Anything new' }
 const show = computed(() => (live.seenAt ? live.show : 'all')) // without a mark everything is new
 const filtered = computed(() => show.value !== 'all' || mutes.state.list.length > 0 || !!props.tag)
 // A sorted or filtered list is rebuilt by the server, so any ranking change can alter it. Each story
 // keeps the number it holds in the list itself (s.rank).
 const reordered = computed(() => sorted.value || filtered.value)
-const sortLink = (key) => ({ query: { ...(key === defaultSort(props.feed) ? {} : { sort: key }), ...(props.tag ? { tag: props.tag } : {}) } })
 // A chip narrows this list to one topic; the sort order is kept.
 const tagLink = (t) => ({ query: { ...(props.sort ? { sort: props.sort } : {}), tag: t } })
 const noTagLink = computed(() => ({ query: props.sort ? { sort: props.sort } : {} }))
@@ -273,7 +271,7 @@ onUnmounted(() => {
 
   <nav class="sortbar">
     Sort:
-    <RouterLink v-for="k in sortsFor(feed)" :key="k" :to="sortLink(k)" :class="{ active: current === k }">{{ SORTS[k] }}</RouterLink>
+    <RouterLink v-for="k in sortsFor(feed)" :key="k" :to="sortLink(feed, k, tag)" :class="{ active: current === k }">{{ SORTS[k] }}</RouterLink>
     <span v-if="live.seenAt" class="show" role="group" aria-label="Which stories to show">
       Show:
       <button
@@ -281,7 +279,7 @@ onUnmounted(() => {
         :key="key"
         :class="{ active: live.show === key }"
         :aria-pressed="live.show === key"
-        :title="key === 'new' ? 'Only stories you have not seen' : key === 'activity' ? 'Unseen stories, and seen ones with new comments' : 'Every story'"
+        :title="SHOW_TIPS[key]"
         @click="setShow(key)"
       >{{ label }}</button>
     </span>

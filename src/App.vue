@@ -1,9 +1,29 @@
 <script setup>
 import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
-import { FEEDS, agoSeconds, timeAgo } from './api.js'
+import { useRoute } from 'vue-router'
+import { FEEDS, SORTS, SHOWS, SHOW_TIPS, defaultSort, sortsFor, sortLink, agoSeconds, timeAgo } from './api.js'
+import HeaderMenu from './components/HeaderMenu.vue'
 import { jump } from './jump.js'
-import { live, setAuto, setSizeByScore, setTrendColors, setSparklines, setListKarma, setNameKarma, setTags, setSeen } from './live.js'
+import { live, setAuto, setSizeByScore, setTrendColors, setSparklines, setListKarma, setNameKarma, setTags, setSeen, setShow } from './live.js'
 import { setTagging } from './api.js'
+
+// Once a list is scrolled, its Sort and Show rows are gone from view: the header takes them over, and
+// the list links, Sort and Show each shrink to the current choice.
+const SCROLLED_AT = 32 // the row under the header is out of sight
+const route = useRoute()
+const feed = computed(() => (FEEDS[route.path.slice(1)] ? route.path.slice(1) : null))
+const sort = computed(() => (route.query.sort in SORTS ? route.query.sort : feed.value && defaultSort(feed.value)))
+const tag = computed(() => (typeof route.query.tag === 'string' ? route.query.tag : ''))
+const scrolled = ref(false)
+const onScroll = () => (scrolled.value = window.scrollY > SCROLLED_AT)
+const compact = computed(() => scrolled.value && !!feed.value)
+const tabs = Object.keys(FEEDS).filter((k) => k !== 'follows')
+const showLabel = (key) => (key === 'all' ? 'All stories' : SHOWS[key])
+onMounted(() => {
+  window.addEventListener('scroll', onScroll, { passive: true })
+  onScroll()
+})
+onUnmounted(() => window.removeEventListener('scroll', onScroll))
 
 // Header shows only a colored circle; the state and details appear when hovering it.
 const indicator = computed(() => {
@@ -84,11 +104,23 @@ const seenTip = computed(() =>
 </script>
 
 <template>
-  <header class="topbar">
+  <header class="topbar" :class="{ compact }">
     <RouterLink to="/top" class="logo">HN</RouterLink>
     <nav>
-      <RouterLink v-for="(f, key) in FEEDS" :key="key" :to="`/${key}`">{{ f.title }}</RouterLink>
+      <HeaderMenu v-if="compact" name="List" :label="tabs.includes(feed) ? FEEDS[feed].title : 'Lists'" :on="tabs.includes(feed)">
+        <RouterLink v-for="key in tabs" :key="key" :to="`/${key}`" :class="{ chosen: feed === key }">{{ FEEDS[key].title }}</RouterLink>
+      </HeaderMenu>
+      <template v-else>
+        <RouterLink v-for="key in tabs" :key="key" :to="`/${key}`">{{ FEEDS[key].title }}</RouterLink>
+      </template>
+      <RouterLink to="/follows">{{ FEEDS.follows.title }}</RouterLink>
       <RouterLink to="/muted" class="quiet" title="Users and sites hidden from the lists">Muted</RouterLink>
+      <HeaderMenu v-if="compact" name="Sort" :label="SORTS[sort]">
+        <RouterLink v-for="k in sortsFor(feed)" :key="k" :to="sortLink(feed, k, tag)" :class="{ chosen: sort === k }">{{ SORTS[k] }}</RouterLink>
+      </HeaderMenu>
+      <HeaderMenu v-if="compact && live.seenAt" class="show-narrow" name="Show" :label="showLabel(live.show)">
+        <button v-for="(label, key) in SHOWS" :key="key" :class="{ chosen: live.show === key }" :title="SHOW_TIPS[key]" @click="setShow(key)">{{ label }}</button>
+      </HeaderMenu>
     </nav>
     <div class="seen-actions">
       <button class="arrow" :disabled="!live.seenAt" title="Previous new item on this page" aria-label="Previous new item" @click="jump(-1)">
@@ -101,6 +133,9 @@ const seenTip = computed(() =>
       <button v-if="undo !== null" class="undo" @click="markSeen(undo)">Undo</button>
       <span v-if="seenError" class="seen-error" :title="seenError">Failed</span>
     </div>
+    <HeaderMenu v-if="compact && live.seenAt" class="show-wide" name="Show" :label="showLabel(live.show)">
+      <button v-for="(label, key) in SHOWS" :key="key" :class="{ chosen: live.show === key }" :title="SHOW_TIPS[key]" @click="setShow(key)">{{ label }}</button>
+    </HeaderMenu>
     <div class="right">
       <div ref="menuEl" class="settings">
         <button class="gear" :aria-expanded="menu" aria-label="Display settings" title="Display settings" @click="menu = !menu">

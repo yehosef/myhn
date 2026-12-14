@@ -235,11 +235,29 @@ a.tag:hover { background: #e6edf3; border-color: #9fb0c0; color: #1f2933; text-d
 .history .axis-points { fill: #c2410c; }
 .history .axis-comments { fill: #23767a; }
 
+/* header groups shrunk to their current choice while a list is scrolled */
+.hmenu { position: relative; display: flex; }
+.hmenu-button { font: inherit; font-weight: bold; color: #fff; white-space: nowrap; padding: 1px 6px; border: 0; border-radius: 4px; background: none; cursor: pointer; }
+.hmenu-button:hover, .hmenu-button[aria-expanded='true'] { background: rgba(0, 0, 0, 0.12); }
+.hmenu-button.on { background: rgba(0, 0, 0, 0.22); }
+.hmenu-list {
+  position: absolute; top: 100%; left: 0; z-index: 5; display: flex; flex-direction: column; min-width: 100%; padding: 4px 0;
+  white-space: nowrap; background: #fff; border: 1px solid #e3e3d8; border-radius: 6px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+}
+.topbar .hmenu .hmenu-list a, .hmenu-list button { font: inherit; font-weight: normal; text-align: left; color: #222; padding: 4px 14px; border: 0; border-radius: 0; background: none; cursor: pointer; }
+.topbar .hmenu .hmenu-list a:hover, .hmenu-list button:hover { background: #f0f0e6; text-decoration: none; }
+.topbar .hmenu .hmenu-list a.chosen, .hmenu-list button.chosen { color: #a34400; font-weight: bold; background: none; }
+.topbar .show-narrow { display: none; }
+
 /* narrow screens: the list links get their own scrollable row under the buttons */
 @media (max-width: 900px) {
   .topbar { flex-wrap: wrap; gap: 6px 12px; padding: 7px 12px; }
   .topbar nav { order: 1; flex: 1 0 100%; flex-wrap: nowrap; gap: 0; font-size: 13px; overflow-x: auto; scrollbar-width: none; }
   .page-label { top: 66px; }
+  /* shrunk groups fit without scrolling, and a clipping row would cut their lists off */
+  .topbar.compact nav { overflow: visible; }
+  .topbar .show-narrow { display: flex; }
+  .topbar .show-wide { display: none; }
 }
 
 /* story page: "only new" switch, folded threads, shortened context, jump target */
