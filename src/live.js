@@ -1,5 +1,5 @@
-// One EventSource to /api/events shared by the whole app.
-import { reactive } from 'vue'
+// One EventSource to /api/events, shared by the whole app and by every open tab of it.
+import { reactive, toRaw } from 'vue'
 
 const AUTO_KEY = 'hn-reader.live-updates'
 const SIZE_KEY = 'hn-reader.size-by-points'
@@ -94,35 +94,75 @@ export const onBatch = (fn) => (batchFns.add(fn), () => batchFns.delete(fn))
 export const onFeed = (fn) => (feedFns.add(fn), () => feedFns.delete(fn))
 
 let started = false
+let opened = false // this tab has had a live connection, so a new one means something may have been missed
+let channel = null // to the other tabs, when they share one connection
+const STREAM_EVENTS = ['status', 'seen', 'batch', 'feed']
+
+// One thing that happened on the live connection, whether this tab holds it or another one does.
+function apply(type, data) {
+  if (type === 'open') {
+    live.connected = true
+    if (opened) live.epoch++
+    opened = true
+  } else if (type === 'down') {
+    live.connected = false
+  } else if (type === 'status') {
+    live.status = data
+    live.statusAt = Date.now()
+  } else if (type === 'seen') {
+    live.seenAt = data.at
+  } else if (type === 'batch') {
+    batchFns.forEach((f) => f(data))
+  } else if (type === 'feed') {
+    feedFns.forEach((f) => f(data))
+  } else if (type === 'now') {
+    // what a tab that has just joined is told, having missed the events so far
+    if (data.connected) live.connected = opened = true
+    if (data.status) {
+      live.status = data.status
+      live.statusAt = data.statusAt
+    }
+    if (data.seenAt != null) live.seenAt = data.seenAt
+  }
+}
+
+function openStream(emit) {
+  const es = new EventSource('/api/events')
+  es.onopen = () => emit('open')
+  es.onerror = () => emit('down')
+  for (const type of STREAM_EVENTS) es.addEventListener(type, (e) => emit(type, JSON.parse(e.data)))
+}
+
+// A browser allows about six connections to one address, and a live connection stays open. So the
+// tabs share one: whichever holds the lock opens it and passes everything on to the others. When
+// that tab goes away the lock moves to another, which opens its own.
+function shareStream() {
+  let holder = false
+  channel = new BroadcastChannel('hn-reader.live')
+  channel.onmessage = ({ data: m }) => {
+    if (m.type !== 'hello') return apply(m.type, m.data)
+    if (!holder) return
+    const { connected, statusAt, seenAt } = live
+    const status = toRaw(live.status) // a reactive proxy cannot be posted
+    channel.postMessage({ type: 'now', data: { connected, status, statusAt, seenAt } })
+  }
+  navigator.locks.request('hn-reader.live', () => {
+    holder = true
+    openStream((type, data) => {
+      apply(type, data)
+      channel.postMessage({ type, data })
+    })
+    return new Promise(() => {}) // held until the tab closes
+  })
+  channel.postMessage({ type: 'hello' })
+}
+
 export function startLive() {
   if (started) return
   started = true
-  let opens = 0
-  const es = new EventSource('/api/events')
-  es.onopen = () => {
-    live.connected = true
-    if (opens++ > 0) live.epoch++
-  }
-  es.onerror = () => {
-    live.connected = false
-  }
-  es.addEventListener('status', (e) => {
-    live.status = JSON.parse(e.data)
-    live.statusAt = Date.now()
-  })
-  es.addEventListener('seen', (e) => {
-    live.seenAt = JSON.parse(e.data).at
-  })
-  es.addEventListener('batch', (e) => {
-    const b = JSON.parse(e.data)
-    batchFns.forEach((f) => f(b))
-  })
-  es.addEventListener('feed', (e) => {
-    const f = JSON.parse(e.data)
-    feedFns.forEach((fn) => fn(f))
-  })
+  if (navigator.locks && window.BroadcastChannel) shareStream()
+  else openStream(apply)
   setInterval(() => {
-    const t = Date.now()
-    live.now = t
+    live.now = Date.now()
   }, 1000)
 }

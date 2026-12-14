@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.19.1 — 2026-12-14
+- Fixed: with several reader tabs open (six in Chrome), further pages and clicks hung. All tabs now
+  share one live-update connection.
+- "Browsers connected" in the status panel now counts each browser once, however many tabs it has.
+  Deploy target: local pm2 app `hn-reader` on port 9001 (needs `bun run build`; close reader tabs
+  that were open before).
+
 ## 0.19.0 — 2026-12-14
 - Save and Read later: a bookmark and a clock on every story (and on its page). Each has its own list
   in the header.
