@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.18.0 — 2026-12-14
+- Scrolling a list moves Sort and Show into the header. The list links, Sort and Show each shrink to
+  the current choice; hover or click one for the others.
+- Muting is removed for now: the Muted page and the Mute buttons are gone, and muted sites and members
+  show in the lists again. What was muted is still stored.
+  Deploy target: local pm2 app `hn-reader` on port 9001 (needs `bun run build` and `pm2 restart hn-reader`).
+
 ## 0.17.0 — 2026-12-09
 - Topic tags are round chips. Clicking one narrows the current list (Top, New, Best, Following and so
   on) to stories with that topic, keeps the sort order, and shows a "Topic" bar with a clear button.
