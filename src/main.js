@@ -4,7 +4,6 @@ import App from './App.vue'
 import StoryList from './views/StoryList.vue'
 import ItemView from './views/ItemView.vue'
 import UserView from './views/UserView.vue'
-import MutedView from './views/MutedView.vue'
 import { FEEDS, SORTS } from './api.js'
 import { startLive } from './live.js'
 import './style.css'
@@ -18,7 +17,6 @@ const routes = [
   })),
   { path: '/item/:id', component: ItemView, props: true },
   { path: '/user/:id', component: UserView, props: true },
-  { path: '/muted', component: MutedView },
   { path: '/:rest(.*)*', redirect: '/top' },
 ]
 

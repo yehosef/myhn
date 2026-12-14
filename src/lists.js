@@ -1,4 +1,4 @@
-// A list of users and domains kept by the server (follows, mutes), shared by every view.
+// A list of users and domains kept by the server (follows), shared by every view.
 import { reactive } from 'vue'
 
 export function makeList(endpoint) {

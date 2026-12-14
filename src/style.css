@@ -212,14 +212,13 @@ a.tag:hover { background: #e6edf3; border-color: #9fb0c0; color: #1f2933; text-d
 .sortbar a.active { color: #a34400; font-weight: bold; }
 .comment .after { color: var(--muted); }
 
-/* "Show" choice on lists, muted page */
+/* "Show" choice on lists */
 .show { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .show button { font: inherit; padding: 1px 8px; cursor: pointer; border: 1px solid transparent; border-radius: 10px; background: none; color: var(--muted); }
 .show button:hover { text-decoration: underline; }
 .show button.active { color: #a34400; font-weight: bold; border-color: var(--accent); background: #fff; }
 .story .title a:visited { color: var(--muted); }
 .page-title { font-size: 18px; font-weight: normal; margin: 8px 0 4px; }
-.topbar nav a.quiet { opacity: 0.75; font-weight: normal; }
 
 /* history chart: comments line, panning */
 .history path.comments-line { stroke: #319795; stroke-width: 1.8; }

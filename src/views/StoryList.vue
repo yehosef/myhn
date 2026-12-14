@@ -10,7 +10,7 @@ import UserName from '../components/UserName.vue'
 import { plural, setTitle } from '../text.js'
 import { sparks, loadSparks } from '../spark.js'
 import { karmas, loadListKarma, shortNumber } from '../karma.js'
-import { follows, mutes } from '../follows.js'
+import { follows } from '../follows.js'
 import { noteMarks } from '../marks.js'
 
 const props = defineProps({ feed: String, sort: String, tag: { type: String, default: '' } })
@@ -19,7 +19,7 @@ const props = defineProps({ feed: String, sort: String, tag: { type: String, def
 const current = computed(() => props.sort || defaultSort(props.feed))
 const sorted = computed(() => current.value !== defaultSort(props.feed))
 const show = computed(() => (live.seenAt ? live.show : 'all')) // without a mark everything is new
-const filtered = computed(() => show.value !== 'all' || mutes.state.list.length > 0 || !!props.tag)
+const filtered = computed(() => show.value !== 'all' || !!props.tag)
 // A sorted or filtered list is rebuilt by the server, so any ranking change can alter it. Each story
 // keeps the number it holds in the list itself (s.rank).
 const reordered = computed(() => sorted.value || filtered.value)
@@ -169,8 +169,6 @@ onActivated(title)
 watch(() => live.epoch, () => refresh())
 // Following and unfollowing changes what the Following list contains.
 watch(() => follows.key(), () => props.feed === 'follows' && refresh())
-// Muting or unmuting changes every list.
-watch(() => mutes.key(), () => refresh())
 // Starting over from the first page: another "Show" choice, or a new mark while one is in force.
 function restart() {
   seq++

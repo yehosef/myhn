@@ -6,7 +6,6 @@ import { all, get, IN_IDS, closeAll } from './db.js'
 import { hub } from './hub.js'
 import { summaryState, startSummary } from './summary.js'
 import { listFollows, addFollow, removeFollow, followsPage, parseTarget } from './follows.js'
-import { listMutes, addMute, removeMute, mutedFilter } from './mutes.js'
 import { getSeen, setSeen, recordOpen, annotate, SHOW } from './seen.js'
 import { sparks, MAX_IDS } from './spark.js'
 import { commentKarma, listKarma, karmaOf, person } from './karma.js'
@@ -99,12 +98,11 @@ async function feedPage(feed, page, sort = 'rank', count = 1, show = null, keep 
   const live = (r) => !r.dead && !r.deleted
   let rows
   let total = ranking.length
-  const muted = await mutedFilter()
   const wanted = SHOW[show]
-  if (SORTS[sort] || muted.active || wanted || tag) {
+  if (SORTS[sort] || wanted || tag) {
     // Sorting and filtering need every item of the list (at most 500, normally all stored already).
     await ensureItems(ranking, { timeoutMs: 8000 })
-    let list = (await rowsByIds(ranking)).filter((r) => live(r) && !muted(r)).map(pub)
+    let list = (await rowsByIds(ranking)).filter((r) => live(r)).map(pub)
     if (wanted) list = (await annotate(list, feed)).filter((s) => wanted(s) || keep.has(s.id))
     if (tag) list = (await addTags(list)).filter((s) => s.tags?.includes(tag))
     list.sort((a, b) => (SORTS[sort]?.(a, b) || 0) || rankOf.get(a.id) - rankOf.get(b.id))
@@ -376,7 +374,6 @@ async function api(req, url, server) {
     return found ? json(found) : json({ error: 'not found' }, 404)
   }
   if (p === '/api/follows') return listApi(req, server, { list: listFollows, add: addFollow, remove: removeFollow })
-  if (p === '/api/mutes') return listApi(req, server, { list: listMutes, add: addMute, remove: removeMute })
   if (p === '/api/feed/follows') {
     const sort = url.searchParams.get('sort')
     return json(await followsFeed(pageParam(url), SORTS[sort] ? sort : 'new', countParam(url), url.searchParams.get('show'), keepParam(url), tagParam(url)))

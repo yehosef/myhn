@@ -114,7 +114,7 @@ CREATE TABLE IF NOT EXISTS tag_runs (
   input_tokens INTEGER, output_tokens INTEGER, seconds DOUBLE, ok BOOLEAN, error VARCHAR
 );
 
--- Users and sites hidden from story lists. Same shape as follows.
+-- Users and sites hidden from story lists. Muting is switched off since 0.18.0; the table keeps what was muted.
 CREATE TABLE IF NOT EXISTS mutes (
   kind VARCHAR NOT NULL, value VARCHAR NOT NULL, created_at BIGINT NOT NULL,
   PRIMARY KEY (kind, value)

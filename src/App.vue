@@ -114,7 +114,6 @@ const seenTip = computed(() =>
         <RouterLink v-for="key in tabs" :key="key" :to="`/${key}`">{{ FEEDS[key].title }}</RouterLink>
       </template>
       <RouterLink to="/follows">{{ FEEDS.follows.title }}</RouterLink>
-      <RouterLink to="/muted" class="quiet" title="Users and sites hidden from the lists">Muted</RouterLink>
       <HeaderMenu v-if="compact" name="Sort" :label="SORTS[sort]">
         <RouterLink v-for="k in sortsFor(feed)" :key="k" :to="sortLink(feed, k, tag)" :class="{ chosen: sort === k }">{{ SORTS[k] }}</RouterLink>
       </HeaderMenu>

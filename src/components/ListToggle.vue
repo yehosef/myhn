@@ -1,5 +1,5 @@
 <script setup>
-// Toggle for one user or domain on a list (follow or mute).
+// Toggle for one user or domain on a list (follows).
 import { ref, computed } from 'vue'
 
 const props = defineProps({ store: Object, kind: String, value: String, on: String, off: String, tip: String })

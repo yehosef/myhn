@@ -7,7 +7,7 @@ import { countNew } from '../tree.js'
 import { markCovers } from '../marks.js'
 import HistoryChart from '../components/HistoryChart.vue'
 import ListToggle from '../components/ListToggle.vue'
-import { follows, mutes } from '../follows.js'
+import { follows } from '../follows.js'
 import Summary from '../components/Summary.vue'
 import UserName from '../components/UserName.vue'
 import { useRouter } from 'vue-router'
@@ -126,7 +126,6 @@ onUnmounted(() => {
       <span v-else>{{ item.title ?? (item.type === 'comment' ? 'Comment' : '') }}</span>
       <span v-if="domain(item.url)" class="domain">({{ domain(item.url) }})</span>
       <ListToggle v-if="domain(item.url)" :store="follows" kind="domain" :value="domain(item.url)" off="Follow" on="Following" tip="Show stories in Following from" />
-      <ListToggle v-if="domain(item.url)" :store="mutes" kind="domain" :value="domain(item.url)" off="Mute" on="Muted" tip="Hide stories from" />
     </h1>
     <div v-if="live.tags && item.tags?.length" class="tags" :title="item.tagNames?.length ? `About: ${item.tagNames.join(', ')}` : ''">
       <RouterLink v-for="t in item.tags" :key="t" :to="{ path: '/top', query: { tag: t } }" class="tag" :class="{ unsure: item.tagsUnsure }" :title="`Stories about ${t} in Top`">{{ t }}</RouterLink>
@@ -135,7 +134,6 @@ onUnmounted(() => {
       <template v-if="item.score != null">{{ plural(item.score, 'point') }} by </template>
       <UserName v-if="item.by" :name="item.by" />
       <ListToggle v-if="item.by" :store="follows" kind="user" :value="item.by" off="Follow" on="Following" tip="Show stories in Following from" />
-      <ListToggle v-if="item.by" :store="mutes" kind="user" :value="item.by" off="Mute" on="Muted" tip="Hide stories from" />
       {{ timeAgo(item.time) }}
       <template v-if="item.descendants != null">| {{ plural(item.descendants, 'comment') }}<span v-if="newCount" class="new-count"> ({{ newCount }} new)</span></template>
       <span v-if="karma?.commenters" :title="`Combined karma of the ${karma.commenters} people who commented, each counted once${karma.known < karma.commenters ? ` (${karma.known} looked up so far)` : ''}`">
