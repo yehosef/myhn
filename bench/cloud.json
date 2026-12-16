@@ -118,5 +118,25 @@
     "words": null,
     "detail": null,
     "error": "Claude Code is unable to fetch from www.ft.com"
+  },
+  {
+    "n": 13,
+    "url": "https://medium.com/engineering-playbook/if-i-had-six-months-to-become-a-world-class-software-engineer-this-is-exactly-what-i-would-learn-8c6c7a87651a",
+    "read": "none",
+    "author": "none",
+    "published": "none",
+    "words": null,
+    "detail": null,
+    "error": "HTTP 403 Forbidden (no body retrieved). Free-looking public post, picked by me from a search result; not tested for member-only."
+  },
+  {
+    "n": 14,
+    "url": "https://www.reddit.com/r/programming/",
+    "read": "none",
+    "author": "none",
+    "published": "none",
+    "words": null,
+    "detail": null,
+    "error": "Claude Code is unable to fetch from www.reddit.com. Subreddit listing chosen by me, not a thread; no thread URL could be found because search also blocks reddit.com."
   }
 ]
