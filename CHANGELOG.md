@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.20.0 — 2026-12-16
+- Clicking anywhere on a story's row opens its discussion (Cmd-click for a new tab). The title still
+  opens the article.
+- "Mark seen" is a small button that stays in the same place in the header while you scroll, and there
+  is another after every page of 30 stories. That one takes you back to the top.
+- The up and down arrows in the header are removed.
+  Deploy target: local pm2 app `hn-reader` on port 9001 (needs `bun run build`).
+
 ## 0.19.2 — 2026-12-14
 - Fixed: the summarizer could not open any article whose link starts with "www.".
 - When an article still cannot be read, its summary now says so on its first line: either "from a

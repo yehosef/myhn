@@ -13,6 +13,8 @@ import { plural, setTitle } from '../text.js'
 import { sparks, loadSparks } from '../spark.js'
 import { karmas, loadListKarma, shortNumber } from '../karma.js'
 import { noteMarks } from '../marks.js'
+import { markSeen } from '../seen.js'
+import { useRouter } from 'vue-router'
 
 const props = defineProps({ feed: String, sort: String, tag: { type: String, default: '' } })
 
@@ -184,6 +186,20 @@ function opened(s) {
   s.seen = true
   markRead(s.id)
 }
+// The whole row opens the discussion. Links and buttons in it keep their own job.
+const router = useRouter()
+const hasDiscussion = (s) => s.type !== 'job' || !s.url
+function openRow(e, s) {
+  if (!hasDiscussion(s) || e.button > 1) return
+  if (e.target.closest('a, button, input, label, .row-summary') || String(window.getSelection())) return
+  opened(s)
+  const to = `/item/${s.id}`
+  if (e.metaKey || e.ctrlKey || e.button === 1) window.open(router.resolve(to).href, '_blank', 'noopener')
+  else router.push(to)
+}
+async function doneHere() {
+  if (await markSeen()) window.scrollTo(0, 0)
+}
 // Look again while a summary is being written.
 let summaryTimer = null
 watch(allStories, (list) => {
@@ -308,10 +324,11 @@ onUnmounted(() => {
   <p v-else-if="!hasStories" class="muted">Nothing here yet. The first sync is still loading this list.</p>
 
   <template v-else>
-    <section v-for="pg in pages" :key="pg.page" class="page-block">
+    <template v-for="pg in pages" :key="pg.page">
+    <section class="page-block">
       <div class="page-gutter"><span class="page-label" :title="`Page ${pg.page}`">{{ pg.page }}</span></div>
       <TransitionGroup tag="ol" name="flip" class="stories">
-        <li v-for="s in pg.stories" :key="s.id" class="story" :class="{ flash: flash[s.id], seen: s.seen, unseen: live.seenAt && !s.seen, 'has-new': s.seen && s.newComments }">
+        <li v-for="s in pg.stories" :key="s.id" class="story" :class="{ clickable: hasDiscussion(s), flash: flash[s.id], seen: s.seen, unseen: live.seenAt && !s.seen, 'has-new': s.seen && s.newComments }" @click="openRow($event, s)" @auxclick="$event.button === 1 && openRow($event, s)">
           <span v-if="!own" class="rank" :title="rankTitle(s)">{{ s.rank }}.</span>
           <div class="body">
             <div class="title" :style="titleStyle(s)">
@@ -344,6 +361,10 @@ onUnmounted(() => {
         </li>
       </TransitionGroup>
     </section>
+    <div v-if="!own && pg.stories.length" class="page-end">
+      <button class="seen-btn" title="Done for now: mark everything up to now as seen" @click="doneHere">Mark seen</button>
+    </div>
+    </template>
 
     <div ref="sentinel" class="sentinel">
       <span v-if="error" class="error">{{ error }} · <a href="#" @click.prevent="error = ''; loadMore()">retry</a></span>

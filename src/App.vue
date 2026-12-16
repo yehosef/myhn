@@ -4,8 +4,8 @@ import { useRoute } from 'vue-router'
 import { FEEDS, SORTS, SHOWS, SHOW_TIPS, defaultSort, sortsFor, sortLink, agoSeconds, timeAgo } from './api.js'
 import HeaderMenu from './components/HeaderMenu.vue'
 import { saved } from './saved.js'
-import { jump } from './jump.js'
-import { live, setAuto, setSizeByScore, setTrendColors, setSparklines, setListKarma, setNameKarma, setTags, setSeen, setShow } from './live.js'
+import { seenUi, markSeen } from './seen.js'
+import { live, setAuto, setSizeByScore, setTrendColors, setSparklines, setListKarma, setNameKarma, setTags, setShow } from './live.js'
 import { setTagging } from './api.js'
 
 // Once a list is scrolled, its Sort and Show rows are gone from view: the header takes them over, and
@@ -87,21 +87,6 @@ onUnmounted(() => {
   document.removeEventListener('keydown', closeEscape)
 })
 
-// "Mark all as seen", with a short chance to take it back.
-const undo = ref(null) // the mark that was replaced
-const seenError = ref('')
-let undoTimer = null
-async function markSeen(at) {
-  seenError.value = ''
-  clearTimeout(undoTimer)
-  try {
-    const r = await setSeen(at)
-    undo.value = at == null ? r.prev : null
-    undoTimer = setTimeout(() => (undo.value = null), 10_000)
-  } catch (e) {
-    seenError.value = e.message
-  }
-}
 const seenTip = computed(() =>
   live.seenAt ? `Marked ${timeAgo(live.seenAt)}. Stories that were in a list then, and comments posted before it, are dimmed.` : 'Dim what is in the lists and every comment posted up to now',
 )
@@ -120,25 +105,17 @@ const seenTip = computed(() =>
       <HeaderMenu v-if="compact" name="Sort" :label="SORTS[sort]">
         <RouterLink v-for="k in sortsFor(feed)" :key="k" :to="sortLink(feed, k, tag)" :class="{ chosen: sort === k }">{{ SORTS[k] }}</RouterLink>
       </HeaderMenu>
-      <HeaderMenu v-if="canShow" class="show-narrow" name="Show" :label="showLabel(live.show)">
+      <HeaderMenu v-if="canShow" name="Show" :label="showLabel(live.show)">
         <button v-for="(label, key) in SHOWS" :key="key" :class="{ chosen: live.show === key }" :title="SHOW_TIPS[key]" @click="setShow(key)">{{ label }}</button>
       </HeaderMenu>
     </nav>
-    <div class="seen-actions">
-      <button class="arrow" :disabled="!live.seenAt" title="Previous new item on this page" aria-label="Previous new item" @click="jump(-1)">
-        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" /></svg>
-      </button>
-      <button class="arrow" :disabled="!live.seenAt" title="Next new item on this page" aria-label="Next new item" @click="jump(1)">
-        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 3v10M3.5 8.5 8 13l4.5-4.5" /></svg>
-      </button>
-      <button class="mark-seen" :title="seenTip" @click="markSeen()">Mark all as seen</button>
-      <button v-if="undo !== null" class="undo" @click="markSeen(undo)">Undo</button>
-      <span v-if="seenError" class="seen-error" :title="seenError">Failed</span>
-    </div>
-    <HeaderMenu v-if="canShow" class="show-wide" name="Show" :label="showLabel(live.show)">
-      <button v-for="(label, key) in SHOWS" :key="key" :class="{ chosen: live.show === key }" :title="SHOW_TIPS[key]" @click="setShow(key)">{{ label }}</button>
-    </HeaderMenu>
+    <!-- Against the right edge, so it stays put when Sort and Show arrive on the left. -->
     <div class="right">
+      <div class="seen-actions">
+        <span v-if="seenUi.error" class="seen-error" :title="seenUi.error">Failed</span>
+        <button v-if="seenUi.undo !== null" class="undo" @click="markSeen(seenUi.undo)">Undo</button>
+        <button class="seen-btn" :title="seenTip" @click="markSeen()">Mark seen</button>
+      </div>
       <div ref="menuEl" class="settings">
         <button class="gear" :aria-expanded="menu" aria-label="Display settings" title="Display settings" @click="menu = !menu">
           <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
