@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.21.1 — 2026-12-16
+- "Regenerate" on a summary that says the article couldn't be read asks Diffbot first (then Firecrawl,
+  then Claude's own fetch).
+  Deploy target: local pm2 app `hn-reader` on port 9001 (needs `pm2 restart hn-reader`).
+
 ## 0.21.0 — 2026-12-16
 - When Claude can't open an article, the reader gets the text from Diffbot, or from Firecrawl if
   Diffbot can't read it either, and summarizes that. The line under the summary says which one was

@@ -50,6 +50,8 @@ ${text}
 }
 
 const unread = (summary) => /^TL;DR:\s*Couldn.t fetch the article/i.test(summary)
+// Also the ways older summaries said it, on their first line.
+const saidUnread = (summary) => /(couldn.t|could not|unable to|can.t|cannot) (fetch|read|access|open)/i.test(summary.split('\n')[0])
 
 // A fetch permission matches one host name exactly, and sites are linked both with and without "www.",
 // so both names of the article's site are allowed (each only if it is a public address).
@@ -63,29 +65,32 @@ async function fetchRules(host) {
   return rules
 }
 
-async function summarize(item) {
+// backupFirst: the last try could not read the article, so the reading services are asked before Claude.
+async function summarize(item, { backupFirst = false } = {}) {
   const t0 = Date.now()
   const { host } = await publicHost(item.url) // throws for a link that is not a public website
-  // A name that cannot be looked up gets no fetch permission at all; search still works.
-  const allowed = [...(await fetchRules(host)), 'WebSearch']
-  let r = await askClaude(prompt(item.url, item.title), ['--tools', 'WebFetch,WebSearch', '--allowedTools', ...allowed])
-  if (unread(r.summary)) {
-    let cost = r.cost ?? 0
+  let cost = 0
+  const fromBackup = async () => {
     try {
       for await (const { source, text } of backupTexts(item.url)) {
-        const again = await askClaude(textPrompt(item.title, text), ['--tools', ''])
-        cost += again.cost ?? 0
-        if (unread(again.summary)) continue
-        r = { ...again, model: `${again.model} · text via ${source}` }
-        break
+        const r = await askClaude(textPrompt(item.title, text), ['--tools', ''])
+        cost += r.cost ?? 0
+        if (!unread(r.summary)) return { ...r, model: `${r.model} · text via ${source}` }
       }
     } catch (e) {
-      // The first answer still stands.
       console.error(new Date().toISOString(), 'backup summary failed for', item.id, e.message)
     }
-    r.cost = cost
+    return null
   }
-  return { ...r, seconds: (Date.now() - t0) / 1000 }
+  let r = backupFirst ? await fromBackup() : null
+  if (!r) {
+    // A name that cannot be looked up gets no fetch permission at all; search still works.
+    const allowed = [...(await fetchRules(host)), 'WebSearch']
+    r = await askClaude(prompt(item.url, item.title), ['--tools', 'WebFetch,WebSearch', '--allowedTools', ...allowed])
+    cost += r.cost ?? 0
+    if (!backupFirst && unread(r.summary)) r = (await fromBackup()) ?? r // otherwise the first answer stands
+  }
+  return { ...r, cost, seconds: (Date.now() - t0) / 1000 }
 }
 
 async function askClaude(text, tools) {
@@ -135,7 +140,8 @@ async function work(id) {
     job.startedAt = Date.now()
     if (job.auto) await noteSummaryStarted(id)
     const item = await get('SELECT id, url, title FROM items WHERE id = $id', { id })
-    const r = await summarize(item)
+    const before = await get('SELECT summary FROM summaries WHERE item_id = $id', { id })
+    const r = await summarize(item, { backupFirst: !!before && saidUnread(before.summary) })
     await run('INSERT OR REPLACE INTO summaries VALUES ($id,$url,$summary,$model,$cost,$seconds,$ts)', {
       id, url: item.url, summary: r.summary, model: r.model, cost: r.cost, seconds: r.seconds, ts: Date.now(),
     })
