@@ -11,7 +11,7 @@ import { run, get } from './db.js'
 import { publicHost } from './public-url.js'
 import { CLAUDE, CWD, childEnv } from './claude.js'
 import { awaitingSummary, isLater, noteSummaryStarted } from './saved.js'
-import { backupTexts } from './backup-read.js'
+import { backupTexts, isMedium } from './backup-read.js'
 import { readHow, rank } from './summary-source.js'
 
 const MODEL = process.env.HN_SUMMARY_MODEL || 'sonnet'
@@ -63,31 +63,21 @@ async function fetchRules(host) {
   return rules
 }
 
-// Always in the same order, also on Regenerate: Claude opens the page, then Diffbot, then Firecrawl.
+// The same order for a new summary and for Regenerate: Claude opens the page, then Diffbot, then Firecrawl.
+// Medium refuses Claude, so there the two services go first and Claude is left for the search on the title.
 async function summarize(item) {
   const t0 = Date.now()
   const { host } = await publicHost(item.url) // throws for a link that is not a public website
   let cost = 0
-  let own = null
-  let failure = null
-  try {
-    // A name that cannot be looked up gets no fetch permission at all; search still works.
-    const allowed = [...(await fetchRules(host)), 'WebSearch']
-    own = await askClaude(prompt(item.url, item.title), ['--tools', 'WebFetch,WebSearch', '--allowedTools', ...allowed])
-    cost += own.cost ?? 0
-  } catch (e) {
-    failure = e
-  }
-  const how = own && readHow(own.summary)
-  let r = how === 'page' ? { ...own, source: 'page' } : null
-  const tried = [r ? 'Claude read the page' : failure ? 'Claude gave an error' : "Claude couldn't open the page"]
-  if (!r) {
+  let r = null
+  const tried = []
+  const fromServices = async () => {
     try {
-      for await (const { source, text } of backupTexts(item.url, (line) => tried.push(line))) {
+      for await (const { source, text, partial } of backupTexts(item.url, (line) => tried.push(line))) {
         const b = await askClaude(textPrompt(item.title, text), ['--tools', ''])
         cost += b.cost ?? 0
         if (readHow(b.summary) === 'page') {
-          tried.push(`${source} got the text`)
+          tried.push(partial ? `summarized from the part ${source} got` : `${source} got the text`)
           r = { ...b, source: source.toLowerCase() }
           break
         }
@@ -97,6 +87,27 @@ async function summarize(item) {
       console.error(new Date().toISOString(), 'backup summary failed for', item.id, e.message)
       tried.push('summarizing the backup text failed')
     }
+  }
+  const servicesFirst = isMedium(item.url)
+  if (servicesFirst) {
+    tried.push('Claude skipped (Medium refuses it)')
+    await fromServices()
+  }
+  if (!r) {
+    let own = null
+    let failure = null
+    try {
+      // A name that cannot be looked up gets no fetch permission at all; search still works.
+      const allowed = [...(await fetchRules(host)), 'WebSearch']
+      own = await askClaude(prompt(item.url, item.title), ['--tools', 'WebFetch,WebSearch', '--allowedTools', ...allowed])
+      cost += own.cost ?? 0
+    } catch (e) {
+      failure = e
+    }
+    const how = own && readHow(own.summary)
+    tried.push(how === 'page' ? 'Claude read the page' : failure ? 'Claude gave an error' : "Claude couldn't open the page")
+    if (how === 'page') r = { ...own, source: 'page' }
+    else if (!servicesFirst) await fromServices()
     if (!r) {
       if (!own) throw failure
       r = { ...own, source: how } // Claude's own answer stands: a search on the title, or nothing

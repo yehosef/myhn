@@ -1,5 +1,5 @@
-// An article's text from a hosted reading service, for pages Claude could not open itself:
-// Diffbot first, then Firecrawl.
+// An article's text from a hosted reading service, for pages Claude could not open itself (and for Medium,
+// which refuses Claude): Diffbot first, then Firecrawl.
 // A hosted service would happily read pages that this network's content filter blocks, so a link is
 // only sent out after it has been opened from this machine without hitting the filter. A link that
 // cannot be checked is not sent.
@@ -22,6 +22,18 @@ export const paywalled = (url) => {
   const host = new URL(url).hostname.toLowerCase().replace(/\.$/, '')
   return PAYWALLED.some((d) => host === d || host.endsWith(`.${d}`))
 }
+
+export const isMedium = (url) => {
+  const host = new URL(url).hostname.toLowerCase().replace(/\.$/, '')
+  return host === 'medium.com' || host.endsWith('.medium.com')
+}
+const wordCount = (text) => text.split(/\s+/).filter(Boolean).length
+// Medium prints the reading time; far fewer words than that means only the top of the post came back.
+const partOfPost = (text) => {
+  const minutes = Number(text.match(/(\d+) min read/)?.[1])
+  return wordCount(text) < (minutes ? minutes * 150 : 500)
+}
+const memberOnly = (text, link) => /member-only story/i.test(text) && !new URL(link).searchParams.has('sk') // sk: the author's free link
 
 // One request with curl (it trusts the filter's certificate, as the rest of the system does), without
 // following redirects, reading at most the headers and the first 64 KB.
@@ -101,15 +113,21 @@ async function firecrawl(url) {
 
 const READERS = [['Diffbot', diffbot], ['Firecrawl', firecrawl]]
 
-/** Yields { source, text } from each service that returns something article-sized, in order.
+/** Yields { source, text } from each service that returns something article-sized, in order; a Medium post
+ *  that Diffbot got only part of waits until Firecrawl has had its turn, and then comes with partial: true.
  *  note(line) is told about every service that gave nothing, and why. */
 export async function* backupTexts(link, note = () => {}) {
   const { url, why } = await openableUrl(link)
   if (!url) return note(`Diffbot and Firecrawl not tried: ${why}`)
   if (paywalled(link) && paywalled(url)) return note('Diffbot and Firecrawl not tried: paywalled site')
+  let part = null
   for (const [source, read] of READERS) {
     if (source === 'Firecrawl' && (paywalled(link) || paywalled(url))) {
       note('Firecrawl not tried: paywalled site')
+      continue
+    }
+    if (source === 'Firecrawl' && part && memberOnly(part.text, link)) {
+      note('Firecrawl not tried: member-only post')
       continue
     }
     let text = ''
@@ -120,7 +138,18 @@ export async function* backupTexts(link, note = () => {}) {
       note(`${source} gave an error`)
       continue
     }
-    if (text.split(/\s+/).filter(Boolean).length >= MIN_WORDS) yield { source, text: text.slice(0, MAX_CHARS) }
-    else note(`${source} found no article text`)
+    if (wordCount(text) < MIN_WORDS) {
+      note(`${source} found no article text`)
+    } else if (isMedium(link) && source === 'Firecrawl' && memberOnly(text, link)) {
+      note('Firecrawl not used: member-only post')
+    } else if (isMedium(link) && source === 'Diffbot' && partOfPost(text)) {
+      note('Diffbot got only part of the post')
+      part = { source, text: text.slice(0, MAX_CHARS), partial: true }
+    } else if (part && wordCount(text) <= wordCount(part.text)) {
+      note(`${source} got no more of it`)
+    } else {
+      yield { source, text: text.slice(0, MAX_CHARS) }
+    }
   }
+  if (part) yield part
 }

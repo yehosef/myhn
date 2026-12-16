@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.24.1 — 2026-12-16
+- Medium posts are summarized from Diffbot straight away (Medium refuses Claude). When Diffbot gets
+  only the top of a post, Firecrawl is asked for the rest, except for member-only posts.
+  Deploy target: local pm2 app `hn-reader` on port 9001 (needs `pm2 restart hn-reader`).
+
 ## 0.24.0 — 2026-12-16
 - Under each summary you see where it came from: the article read by Claude, the article text from
   Diffbot or Firecrawl, or only a web search on the title, with what was tried along the way (for
