@@ -11,7 +11,7 @@ import RowSummary from '../components/RowSummary.vue'
 import { saved, remove, undo, markRead, error as saveError } from '../saved.js'
 import { plural, setTitle } from '../text.js'
 import { sparks, loadSparks } from '../spark.js'
-import { karmas, loadListKarma, shortNumber } from '../karma.js'
+import { karmas, loadListKarma, shortNumber, karmaTip } from '../karma.js'
 import { noteMarks } from '../marks.js'
 import { markSeen } from '../seen.js'
 import { useRouter } from 'vue-router'
@@ -59,8 +59,6 @@ watch(
   () => (live.listKarma && props.feed !== 'jobs' ? pages.value : null),
   (shown) => shown && loadListKarma(allStories.value.filter((s) => s.descendants).map((s) => s.id)),
 )
-const karmaTip = (k) =>
-  `Comment karma: ${k.total.toLocaleString()} from ${k.commenters.toLocaleString()} people, each counted once${k.known < k.commenters ? ` (${k.known} looked up so far)` : ''}`
 
 // Optional looks, each behind its own switch in the header.
 function titleStyle(s) {
@@ -358,8 +356,8 @@ onUnmounted(() => {
             <div class="meta">
               <template v-if="s.type !== 'job'">by <UserName :name="s.by" /></template>
               {{ timeAgo(s.time) }}
-              <span v-if="live.listKarma && s.descendants && karmas[s.id]?.total" class="karma" :title="karmaTip(karmas[s.id])">
-                · {{ shortNumber(karmas[s.id].total) }}{{ karmas[s.id].known < karmas[s.id].commenters ? '+' : '' }} karma
+              <span v-if="live.listKarma && s.descendants && karmas[s.id]?.discussion != null" class="karma" :title="karmaTip(karmas[s.id])">
+                · {{ karmas[s.id].known < karmas[s.id].commenters ? '~' : '' }}{{ shortNumber(karmas[s.id].discussion) }} discussion karma
               </span>
             </div>
             <template v-if="feed === 'later' && s.summary">

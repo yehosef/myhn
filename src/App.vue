@@ -143,10 +143,10 @@ const seenTip = computed(() =>
             <span class="track"></span>
             <span class="switch-label">Sparklines</span>
           </label>
-          <label class="switch" title="Next to the comment count: the combined karma of everyone who commented, each counted once.">
+          <label class="switch" title="Under each story: the karma of the person behind each comment, averaged over the comments.">
             <input type="checkbox" :checked="live.listKarma" @change="setListKarma($event.target.checked)" />
             <span class="track"></span>
-            <span class="switch-label">Comment karma</span>
+            <span class="switch-label">Discussion karma</span>
           </label>
           <label class="switch" title="Each member's karma in brackets after their name. Hover a name for more.">
             <input type="checkbox" :checked="live.nameKarma" @change="setNameKarma($event.target.checked)" />

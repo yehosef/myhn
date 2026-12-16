@@ -1,11 +1,11 @@
-// Comment karma for list rows, fetched after a list has rendered so it never delays the page.
+// Discussion karma for list rows, fetched after a list has rendered so it never delays the page.
 import { reactive } from 'vue'
 
 const MAX_AGE_MS = 60_000
 const RETRY_MS = 4000 // while the server is still looking people up
 const MAX_TRIES = 15
 const CHUNK = 300
-export const karmas = reactive({}) // id -> { total, commenters, known }
+export const karmas = reactive({}) // id -> { discussion, perPerson, total, comments, commenters, known }
 const asked = new Map() // id -> when it was last requested
 
 export async function loadListKarma(ids, tries = 0) {
@@ -32,6 +32,14 @@ export async function loadListKarma(ids, tries = 0) {
     }, RETRY_MS)
   }
 }
+
+export const karmaTip = (k) =>
+  [
+    "Average karma of the person behind each comment (someone who writes five comments counts five times).",
+    `${k.comments.toLocaleString()} comments from ${k.commenters.toLocaleString()} people.`,
+    k.perPerson != null ? `Average per person: ${k.perPerson.toLocaleString()}. Combined: ${k.total.toLocaleString()}.` : "",
+    k.known < k.commenters ? `${k.known} of ${k.commenters} people looked up so far.` : "",
+  ].filter(Boolean).join("\n")
 
 // 950 -> "950", 18,400 -> "18k", 5,968,963 -> "6.0M"
 export function shortNumber(n) {

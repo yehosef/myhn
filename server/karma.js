@@ -1,4 +1,6 @@
-// "Comment karma": the combined karma of everyone who commented on a story, each person once.
+// "Discussion karma": the karma of the person behind each comment on a story, averaged over the comments,
+// so someone who writes five comments counts five times. The combined karma (each person once) and the
+// average per person are sent along for the tooltip.
 // Karma is stored on the person's row in users. When it is missing or over a day old, only the number
 // is read from HN (user/<name>/karma).
 import { run, all, IN_IDS } from './db.js'
@@ -38,7 +40,7 @@ async function save(fetched) {
   )
 }
 
-// One row per (story, commenter) with the karma we hold (fetched_at 0 = none).
+// One row per (story, commenter): how many comments they wrote there and the karma we hold (fetched_at 0 = none).
 const commenterRows = (ids) =>
   all(
     `WITH RECURSIVE t AS (
@@ -46,18 +48,31 @@ const commenterRows = (ids) =>
        UNION ALL
        SELECT t.root, i.id, i.author, i.deleted, i.dead FROM items i JOIN t ON i.parent = t.id WHERE i.type = 'comment'
      ),
-     c AS (SELECT DISTINCT root, author FROM t WHERE author IS NOT NULL AND NOT deleted AND NOT dead)
-     SELECT c.root, c.author, u.karma, coalesce(u.karma_at, 0) AS fetched_at
+     c AS (SELECT root, author, CAST(count(*) AS INTEGER) AS n FROM t WHERE author IS NOT NULL AND NOT deleted AND NOT dead GROUP BY root, author)
+     SELECT c.root, c.author, c.n, u.karma, coalesce(u.karma_at, 0) AS fetched_at
      FROM c LEFT JOIN users u ON u.id = c.author`,
     { ids: JSON.stringify(ids) },
   )
 
-// { total, commenters, known } for one story's rows; known < commenters means some are still to be fetched.
-const sumUp = (rows) => ({
-  total: rows.reduce((sum, r) => sum + (r.karma ?? 0), 0),
-  commenters: rows.length,
-  known: rows.filter((r) => r.fetched_at > 0).length,
-})
+// For one story's rows. known < commenters means some are still to be fetched; the averages leave those out.
+function sumUp(rows) {
+  let total = 0, comments = 0, weighted = 0, people = 0
+  for (const r of rows) {
+    if (r.karma == null) continue
+    total += r.karma
+    people++
+    comments += r.n
+    weighted += r.karma * r.n
+  }
+  return {
+    discussion: comments ? Math.round(weighted / comments) : null,
+    perPerson: people ? Math.round(total / people) : null,
+    total,
+    comments: rows.reduce((sum, r) => sum + r.n, 0),
+    commenters: rows.length,
+    known: rows.filter((r) => r.fetched_at > 0).length,
+  }
+}
 const isDue = (r) => Date.now() - r.fetched_at >= TTL_MS // a stale value still counts until replaced
 const PROFILE_TTL_MS = 30 * 86_400_000
 // Names that appear on screen get their whole profile (join date, submissions) once, and again after a month.
@@ -112,7 +127,7 @@ async function pump() {
   }
 }
 
-/** For lists: answers from what is stored and queues the rest. Returns { id: { total, commenters, known } }. */
+/** For lists: answers from what is stored and queues the rest. Returns { id: what sumUp gives }. */
 export async function listKarma(ids) {
   if (!ids.length) return {}
   const rows = await commenterRows(ids)

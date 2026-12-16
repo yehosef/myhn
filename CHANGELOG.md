@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.23.0 — 2026-12-16
+- The karma shown for a story is now its discussion karma: the karma of the person behind each
+  comment, averaged over the comments, so someone who writes five comments counts five times. Hover
+  it for the average per person and the combined karma that was shown before.
+  Deploy target: local pm2 app `hn-reader` on port 9001 (needs `bun run build` and `pm2 restart hn-reader`).
+
 ## 0.22.1 — 2026-12-16
 - Fixed: the "(3 new)" comment count no longer breaks across two lines, and Read later keeps its place
   when you switch to another list and back.

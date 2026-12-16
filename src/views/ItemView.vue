@@ -11,6 +11,7 @@ import SaveButtons from '../components/SaveButtons.vue'
 import UserName from '../components/UserName.vue'
 import { useRouter } from 'vue-router'
 import { plural, setTitle, textLink } from '../text.js'
+import { karmaTip } from '../karma.js'
 
 const props = defineProps({ id: String })
 const router = useRouter()
@@ -43,7 +44,7 @@ const newCount = computed(() => (older.value ? countNew(item.value, since.value)
 const sinceWhat = computed(() => (lastVisit.value > mark.value ? 'your last visit' : 'you marked'))
 provide('onlyNew', computed(() => live.onlyNew && older.value))
 
-// Combined karma of the commenters. Asked for after the comments are in, since it counts stored ones.
+// Discussion karma of the thread. Asked for after the comments are in, since it counts stored ones.
 const karma = ref(null)
 let karmaBusy = false
 let karmaTimer = null
@@ -134,8 +135,8 @@ onUnmounted(() => {
       <UserName v-if="item.by" :name="item.by" />
       {{ timeAgo(item.time) }}
       <template v-if="item.descendants != null">| {{ plural(item.descendants, 'comment') }}<span v-if="newCount" class="new-count"> ({{ newCount }} new)</span></template>
-      <span v-if="karma?.commenters" :title="`Combined karma of the ${karma.commenters} people who commented, each counted once${karma.known < karma.commenters ? ` (${karma.known} looked up so far)` : ''}`">
-        | comment karma {{ karma.total.toLocaleString() }}{{ karma.known < karma.commenters ? '+' : '' }}
+      <span v-if="karma?.discussion != null" :title="karmaTip(karma)">
+        | discussion karma {{ karma.known < karma.commenters ? '~' : '' }}{{ karma.discussion.toLocaleString() }}
         <span class="muted">({{ plural(karma.commenters, 'person', 'people') }})</span>
       </span>
       | <a :href="`https://news.ycombinator.com/item?id=${item.id}`" target="_blank" rel="noopener">on HN</a>

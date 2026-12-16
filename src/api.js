@@ -52,7 +52,7 @@ export const fetchFeed = (feed, page, sort, pages = 1, show = 'all', keep = [], 
   get(`/feed/${feed}?page=${page}&pages=${pages}&sort=${sort}&show=${show}${keep.length ? `&keep=${keep.join(',')}` : ''}${tag ? `&tag=${encodeURIComponent(tag)}` : ''}`)
 export const recordOpen = (id) => post('/opened', { id }) // { prev }: unix seconds of the visit before, or 0
 export const fetchItem = (id) => get(`/item/${id}`) // item with its nested comment tree
-export const fetchKarma = (id) => get(`/item/${id}/karma`) // { total, commenters, known }
+export const fetchKarma = (id) => get(`/item/${id}/karma`) // { discussion, perPerson, total, comments, commenters, known }
 export const fetchHistory = (id) => get(`/item/${id}/history`)
 export const setTagging = (on) => post('/tagging', { on }) // switch tagging of new Top stories on or off
 export const fetchUser = (id) => get(`/user/${encodeURIComponent(id)}`)
