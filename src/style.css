@@ -120,7 +120,8 @@ main { max-width: 900px; margin: 0 auto; padding: 12px 16px 48px; }
 .page-end .seen-btn:hover { background: #fdeee3; }
 .seen-error { font-size: 12px; color: #fff; }
 .story.seen .title, .recent li.seen > a { opacity: 0.45; }
-.new-count { color: #c2410c; font-weight: bold; }
+.new-count { color: #c2410c; font-weight: bold; white-space: nowrap; }
+.stat .new-count { display: block; }
 .tags { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 1px; }
 .tag { font-size: 11px; line-height: 1.4; padding: 1px 9px; border-radius: 999px; border: 1px solid #cfd6dd; background: #f6f8fa; color: #4b5560; text-decoration: none; white-space: nowrap; }
 a.tag:hover { background: #e6edf3; border-color: #9fb0c0; color: #1f2933; text-decoration: none; }

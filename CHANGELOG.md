@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.22.1 — 2026-12-16
+- Fixed: the "(3 new)" comment count no longer breaks across two lines, and Read later keeps its place
+  when you switch to another list and back.
+  Deploy target: local pm2 app `hn-reader` on port 9001 (needs `bun run build`).
+
 ## 0.22.0 — 2026-12-16
 - Read later opens in two panes: your list on the left, and the story you click on the right with its
   summary and comments. Done takes it off the list and moves on to the next one. On a narrow window

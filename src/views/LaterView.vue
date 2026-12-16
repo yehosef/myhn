@@ -1,7 +1,7 @@
 <script setup>
 // Read later in two panes: the list on the left, the chosen story (summary and comments) on the right.
 // On a narrow window it is the ordinary list, and a story opens as a page of its own.
-import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
+import { computed, ref, watch, onMounted, onUnmounted, onActivated } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { SORTS } from '../api.js'
 import { saved, remove, markRead } from '../saved.js'
@@ -28,6 +28,10 @@ const select = (id) => {
 }
 
 const list = ref(null)
+// The view is kept alive behind other pages, but a pane loses its scroll position while detached.
+const listPane = ref(null)
+let listTop = 0
+onActivated(() => listPane.value && (listPane.value.scrollTop = listTop))
 const reader = ref(null)
 watch(selected, () => reader.value?.scrollTo(0, 0))
 
@@ -54,7 +58,7 @@ watch(
 <template>
   <StoryList v-if="!wide" :key="sort + tag" feed="later" :sort="sort" :tag="tag" />
   <div v-else class="panes">
-    <div class="pane-list">
+    <div ref="listPane" class="pane-list" @scroll="listTop = $event.target.scrollTop">
       <StoryList ref="list" :key="sort + tag" feed="later" :sort="sort" :tag="tag" pane :selected="selected" @select="select" />
     </div>
     <div ref="reader" class="pane-read">
