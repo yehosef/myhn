@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.21.0 — 2026-12-16
+- When Claude can't open an article, the reader gets the text from Diffbot, or from Firecrawl if
+  Diffbot can't read it either, and summarizes that. The line under the summary says which one was
+  used. A link is only sent to them after it has opened from this Mac without hitting the content
+  filter, and Firecrawl is never asked for articles from sites that sell them (FT, WSJ, NYT and
+  others; the list is in `server/backup-read.js`).
+- Diffbot needs its token in `~/.config/hn-reader/diffbot-token`. Firecrawl works without a key.
+  Deploy target: local pm2 app `hn-reader` on port 9001 (needs `pm2 restart hn-reader`).
+
 ## 0.20.0 — 2026-12-16
 - Clicking anywhere on a story's row opens its discussion (Cmd-click for a new tab). The title still
   opens the article.

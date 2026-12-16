@@ -1,0 +1,119 @@
+// An article's text from a hosted reading service, for pages Claude could not open itself:
+// Diffbot first, then Firecrawl.
+// A hosted service would happily read pages that this network's content filter blocks, so a link is
+// only sent out after it has been opened from this machine without hitting the filter. A link that
+// cannot be checked is not sent.
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { publicHost } from './public-url.js'
+
+const MIN_WORDS = 150 // less than this is a paywall notice, an empty shell or an error page
+const MAX_CHARS = 60_000
+const keyFile = (name) => join(homedir(), '.config/hn-reader', name)
+const readKey = (name) => Bun.file(keyFile(name)).text().then((t) => t.trim(), () => '')
+
+// Sites that sell their articles. Firecrawl can return the full paid text, so it is never asked for these.
+const PAYWALLED = [
+  'ft.com', 'wsj.com', 'nytimes.com', 'bloomberg.com', 'economist.com', 'washingtonpost.com',
+  'theinformation.com', 'barrons.com', 'newyorker.com', 'theatlantic.com', 'businessinsider.com',
+  'telegraph.co.uk', 'thetimes.com', 'thetimes.co.uk', 'haaretz.com', 'seekingalpha.com',
+]
+const paywalled = (url) => {
+  const host = new URL(url).hostname.toLowerCase().replace(/\.$/, '')
+  return PAYWALLED.some((d) => host === d || host.endsWith(`.${d}`))
+}
+
+// One request with curl (it trusts the filter's certificate, as the rest of the system does), without
+// following redirects, reading at most the headers and the first 64 KB.
+async function firstResponse(url) {
+  const proc = Bun.spawn(['curl', '-sS', '-i', '--compressed', '--globoff', '--proto', '=http,https', '-m', '15', '--', url], {
+    stdin: 'ignore', stdout: 'pipe', stderr: 'ignore',
+  })
+  const chunks = []
+  let size = 0
+  for await (const c of proc.stdout) {
+    chunks.push(c)
+    size += c.length
+    if (size > 65_536) break
+  }
+  proc.kill()
+  const raw = Buffer.concat(chunks).toString('latin1')
+  const cut = raw.indexOf('\r\n\r\n')
+  const status = Number(raw.match(/^HTTP\/[\d.]+ (\d{3})/)?.[1])
+  if (cut < 0 || !status) return null
+  return { status, head: raw.slice(0, cut), body: raw.slice(cut + 4) }
+}
+
+/** The address the link ends up at, or null when the filter blocks it or it cannot be checked. */
+export async function openableUrl(link) {
+  let url = link
+  for (let hop = 0; hop < 6; hop++) {
+    const host = await publicHost(url).catch(() => null)
+    if (!host?.resolved) return null
+    const r = await firstResponse(url)
+    if (!r) return null
+    if (/^rimon:/im.test(r.head) || (r.body.length < 3000 && /etrog|safepage/i.test(r.body))) return null
+    const to = r.status >= 300 && r.status < 400 && r.head.match(/^location:\s*(\S+)/im)?.[1]
+    if (!to) return url
+    url = new URL(to, url).href
+  }
+  return null
+}
+
+// The free plan takes one request at a time and five a minute, so calls wait for their turn.
+let diffbotFree = Promise.resolve()
+
+async function diffbot(url) {
+  const token = await readKey('diffbot-token')
+  if (!token) return ''
+  const turn = diffbotFree
+  let release
+  diffbotFree = new Promise((r) => (release = r))
+  await turn
+  try {
+    const q = new URLSearchParams({ token, url, timeout: '30000' })
+    const r = await fetch(`https://api.diffbot.com/v3/article?${q}`, { signal: AbortSignal.timeout(45_000) })
+    const d = await r.json()
+    if (!r.ok || d.error) throw new Error(`${r.status} ${d.error ?? ''}`)
+    return d.objects?.[0]?.text ?? ''
+  } catch (e) {
+    // The token travels in the address, and an error message can quote the address.
+    throw new Error(String(e?.message ?? e).replaceAll(token, '***'))
+  } finally {
+    setTimeout(release, 12_500)
+  }
+}
+
+async function firecrawl(url) {
+  if (paywalled(url)) return ''
+  const key = await readKey('firecrawl-key') // optional: it also works without one
+  const r = await fetch('https://api.firecrawl.dev/v2/scrape', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(key && { Authorization: `Bearer ${key}` }) },
+    body: JSON.stringify({ url, formats: ['markdown'], onlyMainContent: true }),
+    signal: AbortSignal.timeout(60_000),
+  })
+  const d = await r.json()
+  if (!r.ok || !d.success) throw new Error(`${r.status} ${d.error ?? ''}`)
+  if (d.data?.metadata?.statusCode >= 400) return ''
+  return d.data?.markdown ?? ''
+}
+
+const READERS = [['Diffbot', diffbot], ['Firecrawl', firecrawl]]
+
+/** Yields { source, text } from each service that returns something article-sized, in order. */
+export async function* backupTexts(link) {
+  const url = await openableUrl(link)
+  if (!url || (paywalled(link) && paywalled(url))) return
+  for (const [source, read] of READERS) {
+    if (source === 'Firecrawl' && paywalled(link)) continue
+    let text = ''
+    try {
+      text = await read(url)
+    } catch (e) {
+      console.error(new Date().toISOString(), `${source} could not read`, url, e.message)
+      continue
+    }
+    if (text.split(/\s+/).filter(Boolean).length >= MIN_WORDS) yield { source, text: text.slice(0, MAX_CHARS) }
+  }
+}
