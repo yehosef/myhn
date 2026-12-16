@@ -1,13 +1,16 @@
-// An article's text from a hosted reading service, for pages Claude could not open itself (and for Medium,
-// which refuses Claude): Diffbot first, then Firecrawl.
-// A hosted service would happily read pages that this network's content filter blocks, so a link is
-// only sent out after it has been opened from this machine without hitting the filter. A link that
-// cannot be checked is not sent.
+// An article's text from a hosted reading service, for pages Claude could not open itself:
+// Diffbot first, then Firecrawl (Firecrawl first for tweets). Reddit answers neither, so a Reddit post is
+// read from a public archive and, when it links somewhere, that link is read.
+// Whether a link opens from this machine plays no part: these services fetch from their own servers, so
+// they are asked also for pages this network's content filter blocks and for sites that don't answer here.
+// Only public web addresses are sent out.
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { publicHost } from './public-url.js'
 
 const MIN_WORDS = 150 // less than this is a paywall notice, an empty shell or an error page
+const MIN_POST_WORDS = 20 // a tweet or a Reddit text post can be this short
+const BOT_CHECK = /not for bots|confirm you.re not a bot/i
 const MAX_CHARS = 60_000
 const keyFile = (name) => join(homedir(), '.config/hn-reader', name)
 const readKey = (name) => Bun.file(keyFile(name)).text().then((t) => t.trim(), () => '')
@@ -23,9 +26,17 @@ export const paywalled = (url) => {
   return PAYWALLED.some((d) => host === d || host.endsWith(`.${d}`))
 }
 
-export const isMedium = (url) => {
-  const host = new URL(url).hostname.toLowerCase().replace(/\.$/, '')
-  return host === 'medium.com' || host.endsWith('.medium.com')
+const hostOf = (url) => new URL(url).hostname.toLowerCase().replace(/\.$/, '')
+const on = (url, ...domains) => domains.some((d) => hostOf(url) === d || hostOf(url).endsWith(`.${d}`))
+const isMedium = (url) => on(url, 'medium.com')
+const isTweet = (url) => on(url, 'x.com', 'twitter.com')
+const redditId = (url) => (on(url, 'reddit.com') ? new URL(url).pathname.match(/\/comments\/([a-z0-9]+)/i)?.[1] : null)
+/** The name of a site Claude can never open itself, or null. Its links go to the services first. */
+export function refusesClaude(url) {
+  if (isMedium(url)) return 'Medium'
+  if (isTweet(url)) return 'X'
+  if (redditId(url)) return 'Reddit'
+  return null
 }
 const wordCount = (text) => text.split(/\s+/).filter(Boolean).length
 // Medium prints the reading time; far fewer words than that means only the top of the post came back.
@@ -34,43 +45,6 @@ const partOfPost = (text) => {
   return wordCount(text) < (minutes ? minutes * 150 : 500)
 }
 const memberOnly = (text, link) => /member-only story/i.test(text) && !new URL(link).searchParams.has('sk') // sk: the author's free link
-
-// One request with curl (it trusts the filter's certificate, as the rest of the system does), without
-// following redirects, reading at most the headers and the first 64 KB.
-async function firstResponse(url) {
-  const proc = Bun.spawn(['curl', '-sS', '-i', '--compressed', '--globoff', '--proto', '=http,https', '-m', '15', '--', url], {
-    stdin: 'ignore', stdout: 'pipe', stderr: 'ignore',
-  })
-  const chunks = []
-  let size = 0
-  for await (const c of proc.stdout) {
-    chunks.push(c)
-    size += c.length
-    if (size > 65_536) break
-  }
-  proc.kill()
-  const raw = Buffer.concat(chunks).toString('latin1')
-  const cut = raw.indexOf('\r\n\r\n')
-  const status = Number(raw.match(/^HTTP\/[\d.]+ (\d{3})/)?.[1])
-  if (cut < 0 || !status) return null
-  return { status, head: raw.slice(0, cut), body: raw.slice(cut + 4) }
-}
-
-/** { url } the link ends up at, or { why } it may not be sent out: the filter blocks it, or it cannot be checked. */
-export async function openableUrl(link) {
-  let url = link
-  for (let hop = 0; hop < 6; hop++) {
-    const host = await publicHost(url).catch(() => null)
-    if (!host?.resolved) return { why: "the site didn't answer" }
-    const r = await firstResponse(url)
-    if (!r) return { why: "the site didn't answer" }
-    if (/^rimon:/im.test(r.head) || (r.body.length < 3000 && /etrog|safepage/i.test(r.body))) return { why: 'your filter blocks the page' }
-    const to = r.status >= 300 && r.status < 400 && r.head.match(/^location:\s*(\S+)/im)?.[1]
-    if (!to) return { url }
-    url = new URL(to, url).href
-  }
-  return { why: 'the link redirects too many times' }
-}
 
 // The free plan takes one request at a time and five a minute, so calls wait for their turn.
 let diffbotFree = Promise.resolve()
@@ -108,7 +82,58 @@ async function firecrawl(url) {
   const d = await r.json()
   if (!r.ok || !d.success) throw new Error(`${r.status} ${d.error ?? ''}`)
   if (d.data?.metadata?.statusCode >= 400) return ''
+  if (d.data?.metadata?.url && paywalled(d.data.metadata.url)) return '' // a short link that led to a paywalled site
   return d.data?.markdown ?? ''
+}
+
+// { title, text, link } of a Reddit post from the Arctic Shift archive, which Firecrawl can fetch.
+async function redditPost(id, tries = 3) {
+  const key = await readKey('firecrawl-key')
+  const r = await fetch('https://api.firecrawl.dev/v2/scrape', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(key && { Authorization: `Bearer ${key}` }) },
+    body: JSON.stringify({ url: `https://arctic-shift.photon-reddit.com/api/posts/ids?ids=t3_${id}&fields=id,title,selftext,url`, formats: ['rawHtml'], maxAge: 0 }),
+    signal: AbortSignal.timeout(60_000),
+  })
+  const d = await r.json()
+  if (!r.ok || !d.success) throw new Error(`${r.status} ${d.error ?? ''}`)
+  const raw = d.data?.rawHtml ?? ''
+  const json = raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1)
+    .replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
+  const answer = JSON.parse(json)
+  if (answer.error) {
+    // The archive answers "slow down" when asked too often.
+    if (tries <= 1) throw new Error(answer.error)
+    await Bun.sleep(8000)
+    return redditPost(id, tries - 1)
+  }
+  const p = answer.data?.[0]
+  if (!p) return null
+  const text = p.selftext ?? ''
+  const outside = (u) => /^https?:/.test(u ?? '') && !on(u, 'reddit.com', 'redd.it')
+  const links = [p.url, ...(text.match(/https?:\/\/[^\s)\]]+/g) ?? [])]
+  return { title: p.title ?? '', text, link: links.find(outside) ?? null }
+}
+
+async function* redditTexts(id, note) {
+  let post = null
+  try {
+    post = await redditPost(id)
+  } catch (e) {
+    console.error(new Date().toISOString(), 'Reddit archive could not read', id, e.message)
+  }
+  if (!post) return note('the Reddit post was not in the archive')
+  if (post.link && !redditId(post.link)) {
+    note(`Reddit post links to ${hostOf(post.link).replace(/^www\./, '')}`)
+    let found = false
+    for await (const t of backupTexts(post.link, note)) {
+      found = true
+      yield t
+    }
+    if (found) return
+  }
+  if (wordCount(post.text) >= MIN_POST_WORDS) yield { source: 'Firecrawl', text: `${post.title}\n\n${post.text}`.slice(0, MAX_CHARS) }
+  else note('the Reddit post has no text of its own')
 }
 
 const READERS = [['Diffbot', diffbot], ['Firecrawl', firecrawl]]
@@ -117,28 +142,26 @@ const READERS = [['Diffbot', diffbot], ['Firecrawl', firecrawl]]
  *  that Diffbot got only part of waits until Firecrawl has had its turn, and then comes with partial: true.
  *  note(line) is told about every service that gave nothing, and why. */
 export async function* backupTexts(link, note = () => {}) {
-  const { url, why } = await openableUrl(link)
-  if (!url) return note(`Diffbot and Firecrawl not tried: ${why}`)
-  if (paywalled(link) && paywalled(url)) return note('Diffbot and Firecrawl not tried: paywalled site')
+  if (!(await publicHost(link).catch(() => null))) return note('Diffbot and Firecrawl not tried: not a public web address')
+  if (paywalled(link)) return note('Diffbot and Firecrawl not tried: paywalled site')
+  const reddit = redditId(link)
+  if (reddit) return yield* redditTexts(reddit, note)
+  const tweet = isTweet(link)
   let part = null
-  for (const [source, read] of READERS) {
-    if (source === 'Firecrawl' && (paywalled(link) || paywalled(url))) {
-      note('Firecrawl not tried: paywalled site')
-      continue
-    }
+  for (const [source, read] of tweet ? [...READERS].reverse() : READERS) {
     if (source === 'Firecrawl' && part && memberOnly(part.text, link)) {
       note('Firecrawl not tried: member-only post')
       continue
     }
     let text = ''
     try {
-      text = await read(url)
+      text = await read(link)
     } catch (e) {
-      console.error(new Date().toISOString(), `${source} could not read`, url, e.message)
+      console.error(new Date().toISOString(), `${source} could not read`, link, e.message)
       note(`${source} gave an error`)
       continue
     }
-    if (wordCount(text) < MIN_WORDS) {
+    if (wordCount(text) < (tweet ? MIN_POST_WORDS : MIN_WORDS) || BOT_CHECK.test(text.slice(0, 600))) {
       note(`${source} found no article text`)
     } else if (isMedium(link) && source === 'Firecrawl' && memberOnly(text, link)) {
       note('Firecrawl not used: member-only post')

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.26.0 — 2026-12-16
+- An article that does not open from this Mac is now asked of Diffbot and Firecrawl like any other,
+  including pages your content filter blocks and sites that do not answer here. Before this they
+  were skipped.
+- Tweets are summarized from the post itself, and Reddit posts from a public archive of the post or
+  from the article it links to.
+  Deploy target: local pm2 app `hn-reader` on port 9001 (needs `pm2 restart hn-reader`).
+
 ## 0.25.0 — 2026-12-16
 - The header no longer changes as you scroll. It stays on one line, and the Sort and Show bar stays
   stuck under it, tighter to the header with more space before the stories.
