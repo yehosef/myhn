@@ -43,6 +43,15 @@ const waiting = ref(false) // updates exist that are not shown yet (switch off)
 const flash = ref({})
 const sentinel = ref(null)
 const active = ref(true) // false while this list is cached behind another page
+// The Sort and Show bar sticks under the header; the page numbers stick under the bar.
+const bar = ref(null)
+const barHeight = ref(30)
+let barSizes = null
+onMounted(() => {
+  barSizes = new ResizeObserver(() => bar.value?.offsetHeight && (barHeight.value = bar.value.offsetHeight)) // 0 while cached
+  barSizes.observe(bar.value)
+})
+onUnmounted(() => barSizes?.disconnect())
 
 const maxPage = computed(() => Math.max(1, Math.ceil(total.value / PAGE_SIZE)))
 const hasMore = computed(() => pages.value.length < maxPage.value)
@@ -300,6 +309,7 @@ onUnmounted(() => {
 </script>
 
 <template>
+  <div ref="bar" class="listbar">
   <button v-if="waiting && !live.auto" class="changed" @click="load({ silent: true })">Updates available · click to refresh</button>
 
   <div v-if="tag" class="tag-filter">
@@ -329,6 +339,7 @@ onUnmounted(() => {
   <p v-if="saved.removed?.kind === feed" class="undo-bar">
     Removed {{ saved.removed.ids.length === 1 ? '1 story' : `${saved.removed.ids.length} stories` }} · <button class="link" @click="undo">Undo</button>
   </p>
+  </div>
 
   <p v-if="error && !hasStories" class="error">{{ error }}</p>
   <p v-else-if="loading" class="muted">Loading…</p>
@@ -341,7 +352,7 @@ onUnmounted(() => {
   <template v-else>
     <template v-for="pg in pages" :key="pg.page">
     <section class="page-block">
-      <div v-if="!pane" class="page-gutter"><span class="page-label" :title="`Page ${pg.page}`">{{ pg.page }}</span></div>
+      <div v-if="!pane" class="page-gutter"><span class="page-label" :style="{ top: `calc(var(--topbar, 40px) + ${barHeight + 4}px)` }" :title="`Page ${pg.page}`">{{ pg.page }}</span></div>
       <TransitionGroup tag="ol" name="flip" class="stories">
         <li v-for="s in pg.stories" :key="s.id" class="story" :class="{ clickable: pane || hasDiscussion(s), selected: pane && s.id === selected, flash: flash[s.id], seen: s.seen, unseen: live.seenAt && !s.seen, 'has-new': s.seen && s.newComments }" @click.capture="pane && openRow($event, s)" @click="pane || openRow($event, s)" @auxclick="$event.button === 1 && openRow($event, s)">
           <span v-if="!own" class="rank" :title="rankTitle(s)">{{ s.rank }}.</span>

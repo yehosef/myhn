@@ -1,33 +1,27 @@
 <script setup>
 import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
-import { FEEDS, SORTS, SHOWS, SHOW_TIPS, defaultSort, sortsFor, sortLink, agoSeconds, timeAgo } from './api.js'
+import { FEEDS, agoSeconds, timeAgo } from './api.js'
 import HeaderMenu from './components/HeaderMenu.vue'
 import { saved } from './saved.js'
 import { seenUi, markSeen } from './seen.js'
-import { live, setAuto, setSizeByScore, setTrendColors, setSparklines, setListKarma, setNameKarma, setTags, setShow } from './live.js'
+import { live, setAuto, setSizeByScore, setTrendColors, setSparklines, setListKarma, setNameKarma, setTags } from './live.js'
 import { setTagging } from './api.js'
 
-// Once a list is scrolled, its Sort and Show rows are gone from view: the header takes them over, and
-// the list links, Sort and Show each shrink to the current choice.
-const SCROLLED_AT = 32 // the row under the header is out of sight
+// One line at every width: when room runs out, the HN lists fold into a menu (style.css) and the reader's
+// own two lists, Read later and Saved, stay.
 const route = useRoute()
 const feed = computed(() => (FEEDS[route.path.slice(1)] ? route.path.slice(1) : null))
-const sort = computed(() => (route.query.sort in SORTS ? route.query.sort : feed.value && defaultSort(feed.value)))
-const tag = computed(() => (typeof route.query.tag === 'string' ? route.query.tag : ''))
-const scrolled = ref(false)
-const onScroll = () => (scrolled.value = window.scrollY > SCROLLED_AT)
-const compact = computed(() => scrolled.value && !!feed.value)
-const tabs = Object.keys(FEEDS)
-const tabTitle = (key) => (key === 'later' && saved.later.size ? `${FEEDS[key].title} (${saved.later.size})` : FEEDS[key].title)
-// The reader's own lists have no Show choice.
-const canShow = computed(() => compact.value && !!live.seenAt && !FEEDS[feed.value].own)
-const showLabel = (key) => (key === 'all' ? 'All stories' : SHOWS[key])
+const hnLists = Object.keys(FEEDS).filter((key) => !FEEDS[key].own)
+const inHnList = computed(() => !!feed.value && !FEEDS[feed.value].own)
+// What sticks under the header needs to know how tall it is.
+const topbar = ref(null)
+let sizes = null
 onMounted(() => {
-  window.addEventListener('scroll', onScroll, { passive: true })
-  onScroll()
+  sizes = new ResizeObserver(() => document.documentElement.style.setProperty('--topbar', `${topbar.value.offsetHeight}px`))
+  sizes.observe(topbar.value)
 })
-onUnmounted(() => window.removeEventListener('scroll', onScroll))
+onUnmounted(() => sizes?.disconnect())
 
 // Header shows only a colored circle; the state and details appear when hovering it.
 const indicator = computed(() => {
@@ -93,28 +87,32 @@ const seenTip = computed(() =>
 </script>
 
 <template>
-  <header class="topbar" :class="{ compact }">
+  <header ref="topbar" class="topbar">
     <RouterLink to="/top" class="logo">HN</RouterLink>
     <nav>
-      <HeaderMenu v-if="compact" name="List" :label="FEEDS[feed].title" on>
-        <RouterLink v-for="key in tabs" :key="key" :to="`/${key}`" :class="{ chosen: feed === key }">{{ tabTitle(key) }}</RouterLink>
+      <div class="hn-lists">
+        <RouterLink v-for="key in hnLists" :key="key" :to="`/${key}`">{{ FEEDS[key].title }}</RouterLink>
+      </div>
+      <HeaderMenu class="hn-menu" name="List" :label="inHnList ? FEEDS[feed].title : 'Lists'" :on="inHnList">
+        <RouterLink v-for="key in hnLists" :key="key" :to="`/${key}`" :class="{ chosen: feed === key }">{{ FEEDS[key].title }}</RouterLink>
       </HeaderMenu>
-      <template v-else>
-        <RouterLink v-for="key in tabs" :key="key" :to="`/${key}`">{{ tabTitle(key) }}</RouterLink>
-      </template>
-      <HeaderMenu v-if="compact" name="Sort" :label="SORTS[sort]">
-        <RouterLink v-for="k in sortsFor(feed)" :key="k" :to="sortLink(feed, k, tag)" :class="{ chosen: sort === k }">{{ SORTS[k] }}</RouterLink>
-      </HeaderMenu>
-      <HeaderMenu v-if="canShow" name="Show" :label="showLabel(live.show)">
-        <button v-for="(label, key) in SHOWS" :key="key" :class="{ chosen: live.show === key }" :title="SHOW_TIPS[key]" @click="setShow(key)">{{ label }}</button>
-      </HeaderMenu>
+      <div class="own-lists">
+        <RouterLink to="/later" title="Read later">
+          <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><circle cx="8" cy="8" r="6" /><path d="M8 4.5V8l2.5 1.5" /></svg>
+          Read later<template v-if="saved.later.size"> ({{ saved.later.size }})</template>
+        </RouterLink>
+        <RouterLink to="/saved" title="Saved" aria-label="Saved">
+          <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M4 2.5h8v11L8 10.8l-4 2.7Z" /></svg>
+          <span class="saved-word">Saved</span>
+        </RouterLink>
+      </div>
     </nav>
     <!-- Against the right edge, so it stays put when Sort and Show arrive on the left. -->
     <div class="right">
       <div class="seen-actions">
         <span v-if="seenUi.error" class="seen-error" :title="seenUi.error">Failed</span>
         <button v-if="seenUi.undo !== null" class="undo" @click="markSeen(seenUi.undo)">Undo</button>
-        <button class="seen-btn" :title="seenTip" @click="markSeen()">Mark seen</button>
+        <button class="seen-btn" :title="seenTip" @click="markSeen()"><span class="mark-word">Mark </span><span class="seen-word">seen</span></button>
       </div>
       <div ref="menuEl" class="settings">
         <button class="gear" :aria-expanded="menu" aria-label="Display settings" title="Display settings" @click="menu = !menu">

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.25.0 — 2026-12-16
+- The header no longer changes as you scroll. It stays on one line, and the Sort and Show bar stays
+  stuck under it, tighter to the header with more space before the stories.
+- Read later and Saved are grouped apart from the HN lists, with their clock and bookmark icons. In a
+  narrower window the HN lists fold into a menu, then Saved becomes an icon.
+  Deploy target: local pm2 app `hn-reader` on port 9001 (needs `bun run build`; no restart).
+
 ## 0.24.1 — 2026-12-16
 - Medium posts are summarized from Diffbot straight away (Medium refuses Claude). When Diffbot gets
   only the top of a post, Firecrawl is asked for the rest, except for member-only posts.
