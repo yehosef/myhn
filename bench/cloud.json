@@ -1,0 +1,122 @@
+[
+  {
+    "n": 1,
+    "url": "https://krebsonsecurity.com/2026/12/ai-attack-tools-are-making-margin-calls-on-tech-debt/",
+    "read": "full",
+    "author": "none",
+    "published": "December 15, 2026",
+    "words": 1600,
+    "detail": "New Zealand's Reserve Bank took its website offline as a precaution against a potential exploit.",
+    "error": null
+  },
+  {
+    "n": 2,
+    "url": "https://simonwillison.net/2026/Dec/13/astra-is-a-beast/",
+    "read": "full",
+    "author": "Simon Willison",
+    "published": "13th December 2026",
+    "words": 1400,
+    "detail": "Victor Nunez's 184-acre garden with 38,219 trees, built in Three.js.",
+    "error": null
+  },
+  {
+    "n": 3,
+    "url": "https://jaywamsted.substack.com/p/i-dont-want-to-brag-but-i-solved",
+    "read": "full",
+    "author": "Jay Wamsted",
+    "published": "Dec 09, 2026",
+    "words": 650,
+    "detail": "Teacher also parks his own phone in the \"hotel,\" and that solidarity drives compliance.",
+    "error": null
+  },
+  {
+    "n": 4,
+    "url": "https://www.simonsfoundation.org/news/",
+    "read": "none",
+    "author": "none",
+    "published": "none",
+    "words": null,
+    "detail": null,
+    "error": "Fetch succeeded (HTTP 200) but page is a news index listing headlines, not an article."
+  },
+  {
+    "n": 5,
+    "url": "https://ambrook.com/offrange/environment/grow-in-the-dark",
+    "read": "full",
+    "author": "Jessica Baltzersen",
+    "published": "Nov 22, 2026",
+    "words": 1800,
+    "detail": "Half of the 2,802-foot tunnel is already filled with mushrooms.",
+    "error": null
+  },
+  {
+    "n": 6,
+    "url": "https://storymaps.arcgis.com/stories/b946e7c8e0a94ba0b676168030527ea5",
+    "read": "none",
+    "author": "none",
+    "published": "none",
+    "words": null,
+    "detail": null,
+    "error": "HTTP 200 but only the title came back (\"The Delian-Hyperborean Mythos\", 29 chars); body is JavaScript-rendered, no article text."
+  },
+  {
+    "n": 7,
+    "url": "https://rewind.haveibeenpwned.com/",
+    "read": "full",
+    "author": "none",
+    "published": "none",
+    "words": 300,
+    "detail": "The codes aren't encrypted. Anyone with the link can identify every included breach.",
+    "error": "Page is a short product explainer for Pwned Rewind, not an article."
+  },
+  {
+    "n": 8,
+    "url": "https://openai.com/index/meet-skydive/",
+    "read": "full",
+    "author": "OpenAI",
+    "published": "December 14, 2026",
+    "words": 1300,
+    "detail": "Rolling out to Pro users outside EEA/UK/Switzerland, and all Business Premium users globally.",
+    "error": null
+  },
+  {
+    "n": 9,
+    "url": "https://www.usatoday.com/story/entertainment/movies/2026/12/12/al-leong-lethal-weapon-death/93209494007/",
+    "read": "none",
+    "author": "none",
+    "published": "none",
+    "words": null,
+    "detail": null,
+    "error": "Claude Code is unable to fetch from www.usatoday.com"
+  },
+  {
+    "n": 10,
+    "url": "https://apnews.com/article/albatross-oldest-bird-hawaiian-islands-646731ead82f0d3abb03ade0481284b4",
+    "read": "none",
+    "author": "none",
+    "published": "none",
+    "words": null,
+    "detail": null,
+    "error": "Claude Code is unable to fetch from apnews.com"
+  },
+  {
+    "n": 11,
+    "url": "https://www.perplexity.ai/hub/blog/introducing-the-browser-in-the-agent-api",
+    "read": "full",
+    "author": "none",
+    "published": "Dec 10, 2026",
+    "words": 1000,
+    "detail": "Sandbox pricing includes browser use; no separate browser fee.",
+    "error": null
+  },
+  {
+    "n": 12,
+    "url": "https://www.ft.com/content/f94c9738-82b4-4f29-80db-116f5a722e06",
+    "read": "none",
+    "author": "none",
+    "published": "none",
+    "words": null,
+    "detail": null,
+    "error": "Claude Code is unable to fetch from www.ft.com"
+  }
+]
