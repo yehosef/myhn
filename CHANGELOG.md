@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.27.0 — 2026-12-16
+- YouTube videos are summarized from their transcript (Firecrawl, 1 credit a video). A video that is
+  private or has no transcript falls back to a search on the title, and the line under the summary says why.
+  Deploy target: local pm2 app `hn-reader` on port 9001 (needs `pm2 restart hn-reader`).
+
 ## 0.26.1 — 2026-12-16
 - When Diffbot or Firecrawl is rate limited, the line under the summary says so.
   Deploy target: local pm2 app `hn-reader` on port 9001 (needs `pm2 restart hn-reader`).

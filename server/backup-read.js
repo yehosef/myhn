@@ -1,6 +1,7 @@
 // An article's text from a hosted reading service, for pages Claude could not open itself:
 // Diffbot first, then Firecrawl (Firecrawl first for tweets). Reddit answers neither, so a Reddit post is
-// read from a public archive and, when it links somewhere, that link is read.
+// read from a public archive and, when it links somewhere, that link is read. A YouTube video is read
+// as its transcript, which Firecrawl returns with the page.
 // Whether a link opens from this machine plays no part: these services fetch from their own servers, so
 // they are asked also for pages this network's content filter blocks and for sites that don't answer here.
 // Only public web addresses are sent out.
@@ -12,6 +13,7 @@ const MIN_WORDS = 150 // less than this is a paywall notice, an empty shell or a
 const MIN_POST_WORDS = 20 // a tweet or a Reddit text post can be this short
 const BOT_CHECK = /not for bots|confirm you.re not a bot/i
 const MAX_CHARS = 60_000
+const MAX_TRANSCRIPT_CHARS = 250_000 // a few hours of talking
 const keyFile = (name) => join(homedir(), '.config/hn-reader', name)
 const readKey = (name) => Bun.file(keyFile(name)).text().then((t) => t.trim(), () => '')
 
@@ -31,11 +33,19 @@ const on = (url, ...domains) => domains.some((d) => hostOf(url) === d || hostOf(
 const isMedium = (url) => on(url, 'medium.com')
 const isTweet = (url) => on(url, 'x.com', 'twitter.com')
 const redditId = (url) => (on(url, 'reddit.com') ? new URL(url).pathname.match(/\/comments\/([a-z0-9]+)/i)?.[1] : null)
+function youtubeId(url) {
+  const u = new URL(url)
+  const id = on(url, 'youtu.be') ? u.pathname.split('/')[1]
+    : on(url, 'youtube.com') ? (u.pathname === '/watch' ? u.searchParams.get('v') : u.pathname.match(/^\/(?:shorts|live|embed)\/([^/]+)/)?.[1])
+    : null
+  return /^[\w-]{11}$/.test(id ?? '') ? id : null
+}
 /** The name of a site Claude can never open itself, or null. Its links go to the services first. */
 export function refusesClaude(url) {
   if (isMedium(url)) return 'Medium'
   if (isTweet(url)) return 'X'
   if (redditId(url)) return 'Reddit'
+  if (youtubeId(url)) return 'YouTube'
   return null
 }
 const wordCount = (text) => text.split(/\s+/).filter(Boolean).length
@@ -137,6 +147,32 @@ async function* redditTexts(id, note) {
   else note('the Reddit post has no text of its own')
 }
 
+async function* youtubeTexts(id, note) {
+  let md = ''
+  try {
+    const key = await readKey('firecrawl-key')
+    const r = await fetch('https://api.firecrawl.dev/v2/scrape', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(key && { Authorization: `Bearer ${key}` }) },
+      // A cached copy of the page comes back without the transcript.
+      body: JSON.stringify({ url: `https://www.youtube.com/watch?v=${id}`, formats: ['markdown'], maxAge: 0 }),
+      signal: AbortSignal.timeout(90_000),
+    })
+    const d = await r.json()
+    if (!r.ok || !d.success) throw new Error(`${r.status} ${d.error ?? ''}`)
+    md = d.data?.markdown ?? ''
+  } catch (e) {
+    console.error(new Date().toISOString(), 'Firecrawl could not read video', id, e.message)
+    return note(rateLimited(e) ? 'Firecrawl is rate limited right now' : 'Firecrawl gave an error')
+  }
+  const at = md.search(/^## Transcript\s*$/m)
+  const transcript = at < 0 ? '' : md.slice(at).replace(/^## Transcript/, '').trim()
+  if (wordCount(transcript) < MIN_POST_WORDS) {
+    return note(/This is a private video/.test(md) ? 'the video is private' : 'Firecrawl found no transcript for the video')
+  }
+  yield { source: 'Firecrawl', what: 'transcript', text: `YouTube video, with its transcript.\n\n${md}`.slice(0, MAX_TRANSCRIPT_CHARS) }
+}
+
 const rateLimited = (e) => /^429\b/.test(e.message)
 
 const READERS = [['Diffbot', diffbot], ['Firecrawl', firecrawl]]
@@ -149,6 +185,8 @@ export async function* backupTexts(link, note = () => {}) {
   if (paywalled(link)) return note('Diffbot and Firecrawl not tried: paywalled site')
   const reddit = redditId(link)
   if (reddit) return yield* redditTexts(reddit, note)
+  const video = youtubeId(link)
+  if (video) return yield* youtubeTexts(video, note)
   const tweet = isTweet(link)
   let part = null
   for (const [source, read] of tweet ? [...READERS].reverse() : READERS) {
