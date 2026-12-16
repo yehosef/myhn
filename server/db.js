@@ -156,6 +156,9 @@ if ((await wall("SELECT 1 FROM duckdb_tables() WHERE table_name = 'karma' AND da
   await run('INSERT INTO users (id, karma, fetched_at, karma_at) SELECT id, karma, 0, fetched_at FROM karma WHERE id NOT IN (SELECT id FROM users)')
   await run('DROP TABLE karma')
 }
+// Where a summary's text came from ('page' | 'diffbot' | 'firecrawl' | 'search' | 'none') and what was tried to get it.
+await run('ALTER TABLE summaries ADD COLUMN IF NOT EXISTS source VARCHAR')
+await run('ALTER TABLE summaries ADD COLUMN IF NOT EXISTS tried VARCHAR')
 // The older copy this database was imported from put the story's title and link on comments.
 await run("UPDATE items SET title = NULL, url = NULL WHERE type = 'comment' AND first_seen = 0 AND (title IS NOT NULL OR url IS NOT NULL)")
 

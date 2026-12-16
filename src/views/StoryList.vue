@@ -209,7 +209,8 @@ function openRow(e, s) {
 function tldr(state) {
   if (state.status === 'queued' || state.status === 'running') return 'Summarizing…'
   if (state.status === 'error') return 'Summary failed'
-  return (state.summary ?? '').split('\n')[0].replace(/^TL;DR:\s*/, '')
+  const lines = (state.summary ?? '').split('\n')
+  return (lines.find((l) => l.startsWith('TL;DR:')) ?? lines[0]).replace(/^TL;DR:\s*/, '')
 }
 async function doneHere() {
   if (await markSeen()) window.scrollTo(0, 0)

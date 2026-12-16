@@ -18,7 +18,7 @@ const PAYWALLED = [
   'theinformation.com', 'barrons.com', 'newyorker.com', 'theatlantic.com', 'businessinsider.com',
   'telegraph.co.uk', 'thetimes.com', 'thetimes.co.uk', 'haaretz.com', 'seekingalpha.com',
 ]
-const paywalled = (url) => {
+export const paywalled = (url) => {
   const host = new URL(url).hostname.toLowerCase().replace(/\.$/, '')
   return PAYWALLED.some((d) => host === d || host.endsWith(`.${d}`))
 }
@@ -44,20 +44,20 @@ async function firstResponse(url) {
   return { status, head: raw.slice(0, cut), body: raw.slice(cut + 4) }
 }
 
-/** The address the link ends up at, or null when the filter blocks it or it cannot be checked. */
+/** { url } the link ends up at, or { why } it may not be sent out: the filter blocks it, or it cannot be checked. */
 export async function openableUrl(link) {
   let url = link
   for (let hop = 0; hop < 6; hop++) {
     const host = await publicHost(url).catch(() => null)
-    if (!host?.resolved) return null
+    if (!host?.resolved) return { why: "the site didn't answer" }
     const r = await firstResponse(url)
-    if (!r) return null
-    if (/^rimon:/im.test(r.head) || (r.body.length < 3000 && /etrog|safepage/i.test(r.body))) return null
+    if (!r) return { why: "the site didn't answer" }
+    if (/^rimon:/im.test(r.head) || (r.body.length < 3000 && /etrog|safepage/i.test(r.body))) return { why: 'your filter blocks the page' }
     const to = r.status >= 300 && r.status < 400 && r.head.match(/^location:\s*(\S+)/im)?.[1]
-    if (!to) return url
+    if (!to) return { url }
     url = new URL(to, url).href
   }
-  return null
+  return { why: 'the link redirects too many times' }
 }
 
 // The free plan takes one request at a time and five a minute, so calls wait for their turn.
@@ -65,7 +65,7 @@ let diffbotFree = Promise.resolve()
 
 async function diffbot(url) {
   const token = await readKey('diffbot-token')
-  if (!token) return ''
+  if (!token) throw new Error('no token')
   const turn = diffbotFree
   let release
   diffbotFree = new Promise((r) => (release = r))
@@ -101,19 +101,26 @@ async function firecrawl(url) {
 
 const READERS = [['Diffbot', diffbot], ['Firecrawl', firecrawl]]
 
-/** Yields { source, text } from each service that returns something article-sized, in order. */
-export async function* backupTexts(link) {
-  const url = await openableUrl(link)
-  if (!url || (paywalled(link) && paywalled(url))) return
+/** Yields { source, text } from each service that returns something article-sized, in order.
+ *  note(line) is told about every service that gave nothing, and why. */
+export async function* backupTexts(link, note = () => {}) {
+  const { url, why } = await openableUrl(link)
+  if (!url) return note(`Diffbot and Firecrawl not tried: ${why}`)
+  if (paywalled(link) && paywalled(url)) return note('Diffbot and Firecrawl not tried: paywalled site')
   for (const [source, read] of READERS) {
-    if (source === 'Firecrawl' && paywalled(link)) continue
+    if (source === 'Firecrawl' && (paywalled(link) || paywalled(url))) {
+      note('Firecrawl not tried: paywalled site')
+      continue
+    }
     let text = ''
     try {
       text = await read(url)
     } catch (e) {
       console.error(new Date().toISOString(), `${source} could not read`, url, e.message)
+      note(`${source} gave an error`)
       continue
     }
     if (text.split(/\s+/).filter(Boolean).length >= MIN_WORDS) yield { source, text: text.slice(0, MAX_CHARS) }
+    else note(`${source} found no article text`)
   }
 }

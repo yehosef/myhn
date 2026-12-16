@@ -51,6 +51,13 @@ const lines = computed(() =>
     .filter(Boolean)
     .map((l) => (l.startsWith('- ') ? { bullet: true, text: l.slice(2) } : { bullet: false, text: l })),
 )
+const SOURCES = {
+  page: 'the article, read by Claude',
+  diffbot: 'the article text from Diffbot',
+  firecrawl: 'the article text from Firecrawl',
+  search: "a web search on the title (the article couldn't be read)",
+  none: "none (the article couldn't be read)",
+}
 const lead = (t) => t.match(/^(TL;DR:|Worth reading if:)/)?.[0] ?? ''
 </script>
 
@@ -60,14 +67,18 @@ const lead = (t) => t.match(/^(TL;DR:|Worth reading if:)/)?.[0] ?? ''
 
     <p v-else-if="state.status === 'queued' || state.status === 'running'" class="sum-wait">
       <span class="spinner"></span>
-      {{ state.status === 'queued' ? 'Waiting for a free slot…' : `Claude is reading the article… ${waited}s` }}
-      <span class="muted">(usually 15 to 60 s)</span>
+      {{ state.status === 'queued' ? 'Waiting for a free slot…' : `Reading and summarizing the article… ${waited}s` }}
+      <span class="muted">(usually 15 to 60 s, longer if Claude can't open it)</span>
     </p>
 
     <div v-else-if="state.status === 'done'" class="sum-card">
       <p v-for="(l, i) in lines" :key="i" :class="{ bullet: l.bullet, lead: !l.bullet }">
         <template v-if="lead(l.text)"><strong>{{ lead(l.text) }}</strong>{{ l.text.slice(lead(l.text).length) }}</template>
         <template v-else>{{ l.text }}</template>
+      </p>
+      <p v-if="state.source" class="sum-foot sum-source muted">
+        Source: {{ SOURCES[state.source] ?? state.source }}
+        <template v-if="state.tried && state.tried !== 'Claude read the page'"><br />{{ state.tried }}</template>
       </p>
       <p class="sum-foot muted">
         Summarized by Claude ({{ state.model }}) in {{ Math.round(state.seconds) }}s

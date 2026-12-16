@@ -1,7 +1,8 @@
 // AI summaries of a story's article, made by the Claude Code CLI (`claude -p`) with only the web
 // tools enabled: it reads the page with WebFetch and, when the page cannot be read, looks for the same
 // story by its title with WebSearch and says that it did. When Claude could not read the page, the text
-// is asked of a hosted reading service (backup-read.js) and summarized by a second run with no tools.
+// is asked of Diffbot and then Firecrawl (backup-read.js) and summarized by a second run with no tools.
+// Each summary is stored with its source and with what was tried to get it.
 // The article is untrusted and could contain instructions, so Claude may fetch from the article's own
 // website and nowhere else, with the personal permission rules left out.
 // It runs on the machine's own Claude login, so each summary uses a little of that account's usage
@@ -11,6 +12,7 @@ import { publicHost } from './public-url.js'
 import { CLAUDE, CWD, childEnv } from './claude.js'
 import { awaitingSummary, isLater, noteSummaryStarted } from './saved.js'
 import { backupTexts } from './backup-read.js'
+import { readHow, rank } from './summary-source.js'
 
 const MODEL = process.env.HN_SUMMARY_MODEL || 'sonnet'
 const TIMEOUT_MS = 180_000
@@ -49,10 +51,6 @@ ${text}
 </article>`
 }
 
-const unread = (summary) => /^TL;DR:\s*Couldn.t fetch the article/i.test(summary)
-// Also the ways older summaries said it, on their first line.
-const saidUnread = (summary) => /(couldn.t|could not|unable to|can.t|cannot) (fetch|read|access|open)/i.test(summary.split('\n')[0])
-
 // A fetch permission matches one host name exactly, and sites are linked both with and without "www.",
 // so both names of the article's site are allowed (each only if it is a public address).
 async function fetchRules(host) {
@@ -65,32 +63,61 @@ async function fetchRules(host) {
   return rules
 }
 
-// backupFirst: the last try could not read the article, so the reading services are asked before Claude.
-async function summarize(item, { backupFirst = false } = {}) {
+// Always in the same order, also on Regenerate: Claude opens the page, then Diffbot, then Firecrawl.
+async function summarize(item) {
   const t0 = Date.now()
   const { host } = await publicHost(item.url) // throws for a link that is not a public website
   let cost = 0
-  const fromBackup = async () => {
+  let own = null
+  let failure = null
+  try {
+    // A name that cannot be looked up gets no fetch permission at all; search still works.
+    const allowed = [...(await fetchRules(host)), 'WebSearch']
+    own = await askClaude(prompt(item.url, item.title), ['--tools', 'WebFetch,WebSearch', '--allowedTools', ...allowed])
+    cost += own.cost ?? 0
+  } catch (e) {
+    failure = e
+  }
+  const how = own && readHow(own.summary)
+  let r = how === 'page' ? { ...own, source: 'page' } : null
+  const tried = [r ? 'Claude read the page' : failure ? 'Claude gave an error' : "Claude couldn't open the page"]
+  if (!r) {
     try {
-      for await (const { source, text } of backupTexts(item.url)) {
-        const r = await askClaude(textPrompt(item.title, text), ['--tools', ''])
-        cost += r.cost ?? 0
-        if (!unread(r.summary)) return { ...r, model: `${r.model} · text via ${source}` }
+      for await (const { source, text } of backupTexts(item.url, (line) => tried.push(line))) {
+        const b = await askClaude(textPrompt(item.title, text), ['--tools', ''])
+        cost += b.cost ?? 0
+        if (readHow(b.summary) === 'page') {
+          tried.push(`${source} got the text`)
+          r = { ...b, source: source.toLowerCase() }
+          break
+        }
+        tried.push(`${source} found no article text`)
       }
     } catch (e) {
       console.error(new Date().toISOString(), 'backup summary failed for', item.id, e.message)
+      tried.push('summarizing the backup text failed')
     }
-    return null
+    if (!r) {
+      if (!own) throw failure
+      r = { ...own, source: how } // Claude's own answer stands: a search on the title, or nothing
+    }
   }
-  let r = backupFirst ? await fromBackup() : null
-  if (!r) {
-    // A name that cannot be looked up gets no fetch permission at all; search still works.
-    const allowed = [...(await fetchRules(host)), 'WebSearch']
-    r = await askClaude(prompt(item.url, item.title), ['--tools', 'WebFetch,WebSearch', '--allowedTools', ...allowed])
-    cost += r.cost ?? 0
-    if (!backupFirst && unread(r.summary)) r = (await fromBackup()) ?? r // otherwise the first answer stands
+  return { ...r, cost, seconds: (Date.now() - t0) / 1000, tried: tried.join(' → ') }
+}
+
+const KEPT = ' | Tried again: '
+async function store(id, url, r) {
+  const before = await get('SELECT summary, source, tried FROM summaries WHERE item_id = $id', { id })
+  if (before && rank(r.source) < rank(before.source ?? readHow(before.summary))) {
+    // A worse answer (a service down, out of credits) does not replace a better summary.
+    const earlier = (before.tried ?? '').split(KEPT)[0]
+    return run('UPDATE summaries SET tried = $tried WHERE item_id = $id', { id, tried: `${earlier}${KEPT}${r.tried}. Kept the earlier summary.` })
   }
-  return { ...r, cost, seconds: (Date.now() - t0) / 1000 }
+  return run(
+    `INSERT OR REPLACE INTO summaries (item_id, url, summary, model, cost_usd, seconds, created_at, source, tried)
+     VALUES ($id, $url, $summary, $model, $cost, $seconds, $ts, $source, $tried)`,
+    { id, url, summary: r.summary, model: r.model, cost: r.cost, seconds: r.seconds, ts: Date.now(), source: r.source, tried: r.tried },
+  )
 }
 
 async function askClaude(text, tools) {
@@ -140,11 +167,7 @@ async function work(id) {
     job.startedAt = Date.now()
     if (job.auto) await noteSummaryStarted(id)
     const item = await get('SELECT id, url, title FROM items WHERE id = $id', { id })
-    const before = await get('SELECT summary FROM summaries WHERE item_id = $id', { id })
-    const r = await summarize(item, { backupFirst: !!before && saidUnread(before.summary) })
-    await run('INSERT OR REPLACE INTO summaries VALUES ($id,$url,$summary,$model,$cost,$seconds,$ts)', {
-      id, url: item.url, summary: r.summary, model: r.model, cost: r.cost, seconds: r.seconds, ts: Date.now(),
-    })
+    await store(id, item.url, await summarize(item))
     jobs.delete(id)
   } catch (e) {
     job.status = 'error'
@@ -168,7 +191,7 @@ export async function summaryState(id) {
   if (job && job.status !== 'error') return { status: job.status, startedAt: job.startedAt ?? Date.now() }
   const row = await get('SELECT * FROM summaries WHERE item_id = $id', { id })
   if (row) {
-    return { status: 'done', summary: row.summary, model: row.model, costUsd: row.cost_usd, seconds: row.seconds, createdAt: row.created_at }
+    return { status: 'done', summary: row.summary, source: row.source, tried: row.tried, model: row.model, costUsd: row.cost_usd, seconds: row.seconds, createdAt: row.created_at }
   }
   if (job) return { status: 'error', error: job.error }
   return { status: 'none' }

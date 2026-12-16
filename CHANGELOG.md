@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.24.0 — 2026-12-16
+- Under each summary you see where it came from: the article read by Claude, the article text from
+  Diffbot or Firecrawl, or only a web search on the title, with what was tried along the way (for
+  example, that your filter blocks the page). Existing summaries are filled in.
+- Regenerate runs the same order as a new summary: Claude opens the page, then Diffbot, then
+  Firecrawl. (Since 0.21.1 it had started with Diffbot.) If it comes back with less than the summary
+  you already have, the existing summary is kept.
+  Deploy target: local pm2 app `hn-reader` on port 9001 (needs `bun run build` and `pm2 restart hn-reader`;
+  the source of older summaries was filled in once, during this release).
+
 ## 0.23.0 — 2026-12-16
 - The karma shown for a story is now its discussion karma: the karma of the person behind each
   comment, averaged over the comments, so someone who writes five comments counts five times. Hover
