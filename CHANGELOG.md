@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.26.1 — 2026-12-16
+- When Diffbot or Firecrawl is rate limited, the line under the summary says so.
+  Deploy target: local pm2 app `hn-reader` on port 9001 (needs `pm2 restart hn-reader`).
+
 ## 0.26.0 — 2026-12-16
 - An article that does not open from this Mac is now asked of Diffbot and Firecrawl like any other,
   including pages your content filter blocks and sites that do not answer here. Before this they

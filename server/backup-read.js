@@ -121,6 +121,7 @@ async function* redditTexts(id, note) {
     post = await redditPost(id)
   } catch (e) {
     console.error(new Date().toISOString(), 'Reddit archive could not read', id, e.message)
+    return note(rateLimited(e) ? 'Firecrawl is rate limited right now, so the Reddit post could not be read' : 'the Reddit archive gave an error')
   }
   if (!post) return note('the Reddit post was not in the archive')
   if (post.link && !redditId(post.link)) {
@@ -135,6 +136,8 @@ async function* redditTexts(id, note) {
   if (wordCount(post.text) >= MIN_POST_WORDS) yield { source: 'Firecrawl', text: `${post.title}\n\n${post.text}`.slice(0, MAX_CHARS) }
   else note('the Reddit post has no text of its own')
 }
+
+const rateLimited = (e) => /^429\b/.test(e.message)
 
 const READERS = [['Diffbot', diffbot], ['Firecrawl', firecrawl]]
 
@@ -158,7 +161,7 @@ export async function* backupTexts(link, note = () => {}) {
       text = await read(link)
     } catch (e) {
       console.error(new Date().toISOString(), `${source} could not read`, link, e.message)
-      note(`${source} gave an error`)
+      note(rateLimited(e) ? `${source} is rate limited right now` : `${source} gave an error`)
       continue
     }
     if (wordCount(text) < (tweet ? MIN_POST_WORDS : MIN_WORDS) || BOT_CHECK.test(text.slice(0, 600))) {
