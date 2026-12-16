@@ -18,9 +18,9 @@ const MODEL = process.env.HN_SUMMARY_MODEL || 'sonnet'
 const TIMEOUT_MS = 180_000
 const MAX_PARALLEL = 2
 const MAX_WAITING = 5
-const MAX_PER_DAY = 50
+const MAX_PER_DAY = 1000 // automatic summaries only; one asked for by hand always starts
 const MAX_USD = '0.25' // per run of claude; a summary that needs a backup reader takes more than one
-const started = [] // times of the summaries started in the last day
+const started = [] // times of the automatic summaries started in the last day
 
 const jobs = new Map() // item id -> { status: 'queued' | 'running' | 'error', startedAt, error, auto }
 const waiting = []
@@ -224,8 +224,6 @@ export async function startSummary(id, { force = false } = {}) {
   if (!(await Bun.file(CLAUDE).exists())) throw new Error('The claude command was not found on this machine')
   await publicHost(item.url) // refuse before queueing
   if (waiting.filter((x) => !jobs.get(x)?.auto).length >= MAX_WAITING) throw new Error('Several summaries are already waiting; try again in a minute')
-  if (spentToday() >= MAX_PER_DAY) throw new Error(`Daily limit of ${MAX_PER_DAY} summaries reached`)
-  started.push(Date.now())
   jobs.set(id, { status: 'queued' })
   waiting.unshift(id) // ahead of the automatic ones
   pump()
