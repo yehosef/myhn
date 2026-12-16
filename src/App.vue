@@ -187,11 +187,12 @@ const seenTip = computed(() =>
       </div>
     </div>
   </header>
-  <main>
+  <main :class="{ 'two-pane': feed === 'later' }">
     <RouterView v-slot="{ Component, route }">
       <!-- Lists stay alive behind a story page, so Back returns to the same place in an endless scroll. -->
       <KeepAlive include="StoryList" :max="8">
-        <component :is="Component" :key="route.fullPath" />
+        <!-- Read later keeps its selected story in the query, so it is one view whatever the query says. -->
+        <component :is="Component" :key="route.path === '/later' ? route.path : route.fullPath" />
       </KeepAlive>
     </RouterView>
   </main>

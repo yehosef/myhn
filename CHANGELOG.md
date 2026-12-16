@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.22.0 — 2026-12-16
+- Read later opens in two panes: your list on the left, and the story you click on the right with its
+  summary and comments. Done takes it off the list and moves on to the next one. On a narrow window
+  it stays a single list.
+- On every list, points and comments sit in a column of their own, so the numbers and sparklines line
+  up down the page.
+  Deploy target: local pm2 app `hn-reader` on port 9001 (needs `bun run build`).
+
 ## 0.21.1 — 2026-12-16
 - "Regenerate" on a summary that says the article couldn't be read asks Diffbot first (then Firecrawl,
   then Claude's own fetch).

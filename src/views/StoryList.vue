@@ -16,7 +16,9 @@ import { noteMarks } from '../marks.js'
 import { markSeen } from '../seen.js'
 import { useRouter } from 'vue-router'
 
-const props = defineProps({ feed: String, sort: String, tag: { type: String, default: '' } })
+// pane: this list is the left side of the two-pane Read later view, where a row is chosen instead of opened.
+const props = defineProps({ feed: String, sort: String, tag: { type: String, default: '' }, pane: Boolean, selected: Number })
+const emit = defineEmits(['select'])
 
 // Sorted or filtered lists are rebuilt by the server, so live changes refetch instead of moving rows by hand.
 const current = computed(() => props.sort || defaultSort(props.feed))
@@ -46,6 +48,7 @@ const maxPage = computed(() => Math.max(1, Math.ceil(total.value / PAGE_SIZE)))
 const hasMore = computed(() => pages.value.length < maxPage.value)
 const allStories = computed(() => pages.value.flatMap((p) => p.stories))
 const hasStories = computed(() => allStories.value.length > 0)
+defineExpose({ ids: computed(() => allStories.value.map((s) => s.id)) })
 // Ask for history lines whenever the rows change; recently fetched ones are skipped.
 watch(
   () => (live.sparklines && props.feed !== 'jobs' ? pages.value : null),
@@ -190,12 +193,25 @@ function opened(s) {
 const router = useRouter()
 const hasDiscussion = (s) => s.type !== 'job' || !s.url
 function openRow(e, s) {
+  if (props.pane) {
+    if (e.button !== 0 || e.target.closest('button') || String(window.getSelection())) return
+    if (e.metaKey || e.ctrlKey || e.shiftKey) return // links keep opening in a new tab
+    e.preventDefault()
+    s.seen = true
+    return emit('select', s.id)
+  }
   if (!hasDiscussion(s) || e.button > 1) return
   if (e.target.closest('a, button, input, label, .row-summary') || String(window.getSelection())) return
   opened(s)
   const to = `/item/${s.id}`
   if (e.metaKey || e.ctrlKey || e.button === 1) window.open(router.resolve(to).href, '_blank', 'noopener')
   else router.push(to)
+}
+// The first line of a summary, for a row of the two-pane list.
+function tldr(state) {
+  if (state.status === 'queued' || state.status === 'running') return 'Summarizing…'
+  if (state.status === 'error') return 'Summary failed'
+  return (state.summary ?? '').split('\n')[0].replace(/^TL;DR:\s*/, '')
 }
 async function doneHere() {
   if (await markSeen()) window.scrollTo(0, 0)
@@ -326,9 +342,9 @@ onUnmounted(() => {
   <template v-else>
     <template v-for="pg in pages" :key="pg.page">
     <section class="page-block">
-      <div class="page-gutter"><span class="page-label" :title="`Page ${pg.page}`">{{ pg.page }}</span></div>
+      <div v-if="!pane" class="page-gutter"><span class="page-label" :title="`Page ${pg.page}`">{{ pg.page }}</span></div>
       <TransitionGroup tag="ol" name="flip" class="stories">
-        <li v-for="s in pg.stories" :key="s.id" class="story" :class="{ clickable: hasDiscussion(s), flash: flash[s.id], seen: s.seen, unseen: live.seenAt && !s.seen, 'has-new': s.seen && s.newComments }" @click="openRow($event, s)" @auxclick="$event.button === 1 && openRow($event, s)">
+        <li v-for="s in pg.stories" :key="s.id" class="story" :class="{ clickable: pane || hasDiscussion(s), selected: pane && s.id === selected, flash: flash[s.id], seen: s.seen, unseen: live.seenAt && !s.seen, 'has-new': s.seen && s.newComments }" @click.capture="pane && openRow($event, s)" @click="pane || openRow($event, s)" @auxclick="$event.button === 1 && openRow($event, s)">
           <span v-if="!own" class="rank" :title="rankTitle(s)">{{ s.rank }}.</span>
           <div class="body">
             <div class="title" :style="titleStyle(s)">
@@ -340,22 +356,26 @@ onUnmounted(() => {
               <RouterLink v-for="t in s.tags" :key="t" :to="tagLink(t)" class="tag" :class="{ unsure: s.tagsUnsure, on: t === tag }" :title="`Only stories about ${t} in ${FEEDS[feed].title}`">{{ t }}</RouterLink>
             </div>
             <div class="meta">
-              <template v-if="s.type !== 'job'">
-                {{ plural(s.score, 'point') }}
-                <Sparkline v-if="live.sparklines" :data="sparks[s.id]?.score" :current="s.score" kind="points" />
-                by
-                <UserName :name="s.by" />
-              </template>
+              <template v-if="s.type !== 'job'">by <UserName :name="s.by" /></template>
               {{ timeAgo(s.time) }}
-              <template v-if="s.type !== 'job'">
-                | <RouterLink :to="`/item/${s.id}`" @click="opened(s)">{{ s.descendants ? plural(s.descendants, 'comment') : 'discuss' }}<span v-if="s.newComments" class="new-count"> ({{ s.newComments }} new)</span></RouterLink>
-                <Sparkline v-if="live.sparklines && s.descendants" :data="sparks[s.id]?.comments" :current="s.descendants" kind="comments" />
-                <span v-if="live.listKarma && s.descendants && karmas[s.id]?.total" class="karma" :title="karmaTip(karmas[s.id])">
-                  · {{ shortNumber(karmas[s.id].total) }}{{ karmas[s.id].known < karmas[s.id].commenters ? '+' : '' }} karma
-                </span>
-              </template>
+              <span v-if="live.listKarma && s.descendants && karmas[s.id]?.total" class="karma" :title="karmaTip(karmas[s.id])">
+                · {{ shortNumber(karmas[s.id].total) }}{{ karmas[s.id].known < karmas[s.id].commenters ? '+' : '' }} karma
+              </span>
             </div>
-            <RowSummary v-if="feed === 'later' && s.summary" :id="s.id" :state="s.summary" @changed="refresh()" />
+            <template v-if="feed === 'later' && s.summary">
+              <p v-if="pane" class="pane-tldr">{{ tldr(s.summary) }}</p>
+              <RowSummary v-else :id="s.id" :state="s.summary" @changed="refresh()" />
+            </template>
+          </div>
+          <div v-if="s.type !== 'job'" class="stats">
+            <span class="stat">
+              <span class="n">{{ plural(s.score, 'point') }}</span>
+              <span v-if="live.sparklines" class="line"><Sparkline :data="sparks[s.id]?.score" :current="s.score" kind="points" /></span>
+            </span>
+            <span class="stat">
+              <RouterLink class="n" :to="`/item/${s.id}`" @click="opened(s)">{{ s.descendants ? plural(s.descendants, 'comment') : 'discuss' }}<span v-if="s.newComments" class="new-count"> ({{ s.newComments }} new)</span></RouterLink>
+              <span v-if="live.sparklines" class="line"><Sparkline v-if="s.descendants" :data="sparks[s.id]?.comments" :current="s.descendants" kind="comments" /></span>
+            </span>
           </div>
           <SaveButtons :id="s.id" :done="feed === 'later'" />
         </li>
