@@ -288,6 +288,10 @@ async function rootsOf(ids) {
 // Browser notifications are coalesced and flushed twice a second.
 let outbox = { items: [], roots: new Set(), created: 0, fresh: 0, comments: 0 }
 
+// Called with the items of each batch that were stored for the first time (replies.js listens).
+const storedHooks = []
+export const onStored = (fn) => storedHooks.push(fn)
+
 const applyLock = new Mutex()
 // The comment-tree crawl only adds ids to the fetch queue, so it runs after the lock is released.
 async function applyBatch(batch) {
@@ -393,6 +397,9 @@ async function applyBatchLocked(batch) {
       }
     }
   }
+
+  const created = applied.filter((a) => a.created).map((a) => a.n)
+  if (created.length) for (const fn of storedHooks) await fn(created).catch((e) => log('stored hook failed', e.message))
 
   const newReplies = applied.filter((a) => a.created && !a.quiet && a.n.type === 'comment').map((a) => a.n.id)
   if (newReplies.length) await refetchUnlisted(1, `AND c.id ${IN_IDS}`, { ids: json(newReplies) })

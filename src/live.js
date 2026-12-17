@@ -21,6 +21,7 @@ export const live = reactive({
   listKarma: localStorage.getItem(KARMA_KEY) !== '0', // commenters' combined karma next to the comment count
   nameKarma: localStorage.getItem(NAME_KARMA_KEY) !== '0', // karma next to member names
   tags: localStorage.getItem(TAGS_KEY) !== '0', // topic tags under story titles
+  replies: null, // { user, unread }: replies to the owner on HN
   seenAt: null, // unix seconds: stories and comments older than this are "seen"; 0 = never marked
   connected: false, // browser <-> local server
   status: null, // last status event from the server (HN <-> server)
@@ -96,7 +97,7 @@ export const onFeed = (fn) => (feedFns.add(fn), () => feedFns.delete(fn))
 let started = false
 let opened = false // this tab has had a live connection, so a new one means something may have been missed
 let channel = null // to the other tabs, when they share one connection
-const STREAM_EVENTS = ['status', 'seen', 'batch', 'feed']
+const STREAM_EVENTS = ['status', 'seen', 'batch', 'feed', 'replies']
 
 // One thing that happened on the live connection, whether this tab holds it or another one does.
 function apply(type, data) {
@@ -111,6 +112,8 @@ function apply(type, data) {
     live.statusAt = Date.now()
   } else if (type === 'seen') {
     live.seenAt = data.at
+  } else if (type === 'replies') {
+    live.replies = data
   } else if (type === 'batch') {
     batchFns.forEach((f) => f(data))
   } else if (type === 'feed') {
@@ -123,6 +126,7 @@ function apply(type, data) {
       live.statusAt = data.statusAt
     }
     if (data.seenAt != null) live.seenAt = data.seenAt
+    if (data.replies) live.replies = data.replies
   }
 }
 
@@ -144,7 +148,7 @@ function shareStream() {
     if (!holder) return
     const { connected, statusAt, seenAt } = live
     const status = toRaw(live.status) // a reactive proxy cannot be posted
-    channel.postMessage({ type: 'now', data: { connected, status, statusAt, seenAt } })
+    channel.postMessage({ type: 'now', data: { connected, status, statusAt, seenAt, replies: toRaw(live.replies) } })
   }
   navigator.locks.request('hn-reader.live', () => {
     holder = true

@@ -63,7 +63,6 @@ const after = computed(() => {
         <span v-else>{{ node.dead ? '[flagged]' : '[deleted]' }}</span>
         <Age :time="node.time" />
         <span v-if="after" class="after" :title="after.title">· {{ after.text }} after</span>
-        <a v-if="node.by" class="reply" :href="`https://news.ycombinator.com/reply?id=${node.id}`" target="_blank" rel="noopener">reply on HN</a>
         <span v-if="collapsed && node.children.length" class="muted">({{ countAll(node) }} hidden<span v-if="countNew(node, mark)" class="new-count">, {{ countNew(node, mark) }} new</span>)</span>
       </div>
       <template v-if="!collapsed">
@@ -72,6 +71,7 @@ const after = computed(() => {
           <button v-if="clamped" class="more" @click="expanded = true">show all</button>
         </template>
         <p v-else class="muted">{{ node.dead ? '[flagged]' : '[deleted]' }}</p>
+        <a v-if="node.by && node.text && !clamped" class="hn-reply" :href="`https://news.ycombinator.com/reply?id=${node.id}`" target="_blank" rel="noopener"><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M6.5 3 3 6.5 6.5 10M3 6.5h6.5a3.5 3.5 0 0 1 3.5 3.5v2.5" /></svg>Reply on HN</a>
       </template>
     </div>
     <CommentList v-if="!collapsed && node.children.length" :nodes="node.children" :parent="node" :all="all" />

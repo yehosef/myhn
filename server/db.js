@@ -108,6 +108,9 @@ CREATE TABLE IF NOT EXISTS saved (
   PRIMARY KEY (item_id, kind)
 );
 
+-- Replies to the reader's owner on Hacker News (see replies.js): the comment's id, whose reply it is, when it was read (ms).
+CREATE TABLE IF NOT EXISTS replies (id INTEGER PRIMARY KEY, user_id VARCHAR NOT NULL, read_at BIGINT);
+
 -- Topic tags and names for stories in the Top list (see tags.js). pos: the model's order, most central first.
 CREATE TABLE IF NOT EXISTS tags (
   item_id INTEGER NOT NULL, tag VARCHAR NOT NULL, kind VARCHAR NOT NULL, pos INTEGER NOT NULL,   -- kind: 'topic' | 'name'

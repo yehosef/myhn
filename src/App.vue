@@ -23,6 +23,8 @@ onMounted(() => {
 })
 onUnmounted(() => sizes?.disconnect())
 
+const unread = computed(() => live.replies?.unread ?? 0)
+
 // Header shows only a colored circle; the state and details appear when hovering it.
 const indicator = computed(() => {
   const s = live.status
@@ -99,11 +101,16 @@ const seenTip = computed(() =>
       <div class="own-lists">
         <RouterLink to="/later" title="Read later">
           <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><circle cx="8" cy="8" r="6" /><path d="M8 4.5V8l2.5 1.5" /></svg>
-          Read later<template v-if="saved.later.size"> ({{ saved.later.size }})</template>
+          <span class="later-word">Read later</span><template v-if="saved.later.size"> ({{ saved.later.size }})</template>
         </RouterLink>
         <RouterLink to="/saved" title="Saved" aria-label="Saved">
           <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M4 2.5h8v11L8 10.8l-4 2.7Z" /></svg>
           <span class="saved-word">Saved</span>
+        </RouterLink>
+        <RouterLink to="/replies" class="replies-link" title="Replies to you" :aria-label="unread ? `Replies to you, ${unread} new` : 'Replies to you'">
+          <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M2.5 3h11v7.5H7L4 13v-2.5H2.5Z" /></svg>
+          <span class="saved-word">Replies</span>
+          <span v-if="unread" class="badge">{{ unread > 99 ? '99+' : unread }}</span>
         </RouterLink>
       </div>
     </nav>

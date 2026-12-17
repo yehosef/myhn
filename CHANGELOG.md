@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.30.0 — 2026-12-17
+
+- New Replies page (speech bubble in the header). Enter your Hacker News username once, no password, and it lists replies to your posts and comments, newest first, with a badge for new ones.
+- A "Reply on HN" button under every comment, next to Save on a story, and on each reply in the Replies page. It opens the right place on Hacker News in a new tab.
+
+Deploy target: local pm2 app `hn-reader` on port 9001 (`bun run build` and `pm2 restart hn-reader`).
+
 ## 0.29.2 — 2026-12-17
 - The age colors are halfway between their first and their softened version.
   Deploy target: local pm2 app `hn-reader` on port 9001 (`bun run build`, no restart).

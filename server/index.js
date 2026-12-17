@@ -6,6 +6,7 @@ import { all, get, IN_IDS, closeAll } from './db.js'
 import { hub } from './hub.js'
 import { summaryState, startSummary, summarizeLater } from './summary.js'
 import { KINDS, savedIds, savedRows, addSaved, removeSaved, restoreSaved, markRead } from './saved.js'
+import { startReplies, replyState, listReplies, markRepliesRead, setReplyUser } from './replies.js'
 import { getSeen, setSeen, recordOpen, annotate, SHOW } from './seen.js'
 import { sparks, MAX_IDS } from './spark.js'
 import { commentKarma, listKarma, karmaOf, person } from './karma.js'
@@ -323,7 +324,25 @@ async function api(req, url, server) {
   let m
   if (p === '/api/events') {
     server.timeout(req, 0)
-    return hub.sse([['status', getStatus()], ['seen', await getSeen()]])
+    return hub.sse([['status', getStatus()], ['seen', await getSeen()], ['replies', await replyState()]])
+  }
+  if (p === '/api/replies') return json(await listReplies())
+  if (p === '/api/replies/user' || p === '/api/replies/read') {
+    if (req.method !== 'POST') return json({ error: 'method not allowed' }, 405)
+    if (!localOnly(req, server)) return json({ error: 'This can only be changed from the computer running the reader' }, 403)
+    const body = await req.json().catch(() => ({}))
+    if (p === '/api/replies/read') {
+      const ids = Array.isArray(body.ids) ? body.ids : []
+      if (!ids.length || !ids.every((id) => Number.isInteger(id) && id > 0 && id < 2 ** 31)) return json({ error: 'ids required' }, 400)
+      return json(await markRepliesRead(ids))
+    }
+    const name = typeof body.name === 'string' ? body.name.trim() : null
+    if (name === null || (name && !/^[A-Za-z0-9_-]{2,32}$/.test(name))) return json({ error: 'That is not a Hacker News username' }, 400)
+    try {
+      return json(await setReplyUser(name))
+    } catch (e) {
+      return json({ error: e.message }, 400)
+    }
   }
   if (p === '/api/status') return json(getStatus())
   if (p === '/api/stats') {
@@ -457,6 +476,7 @@ for (const sig of ['SIGINT', 'SIGTERM']) {
   })
 }
 
+await startReplies()
 await start()
 // Read-later summaries left over from before, or held back by the daily limit.
 const catchUpSummaries = () => summarizeLater().catch((e) => console.error(new Date().toISOString(), 'read-later summaries', e.message))

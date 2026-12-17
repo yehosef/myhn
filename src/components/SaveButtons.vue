@@ -47,5 +47,6 @@ const later = () => (props.done ? remove([props.id], 'later') : toggle(props.id,
       <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M4 2.5h8v11L8 10.8l-4 2.7Z" /></svg>
       <span v-if="labels">{{ saved.saved.has(id) ? 'Saved' : 'Save' }}</span>
     </button>
+    <a v-if="labels" class="hn-reply story" :href="`https://news.ycombinator.com/item?id=${id}`" target="_blank" rel="noopener"><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M6.5 3 3 6.5 6.5 10M3 6.5h6.5a3.5 3.5 0 0 1 3.5 3.5v2.5" /></svg>Reply on HN</a>
   </span>
 </template>

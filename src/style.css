@@ -29,6 +29,7 @@ a:hover { text-decoration: underline; }
 .topbar nav a.router-link-active { background: rgba(0, 0, 0, 0.22); }
 .topbar nav .hn-menu { display: none; }
 
+.topbar .badge { background: #fff; color: #a34400; border-radius: 999px; padding: 0 5px; font-size: 11px; line-height: 16px; min-width: 16px; text-align: center; }
 main { max-width: 900px; margin: 0 auto; padding: 12px 16px 48px; }
 .muted, .meta, .domain { color: var(--muted); }
 .age { padding: 0 6px; border-radius: 999px; white-space: nowrap; }
@@ -327,6 +328,9 @@ main:not(.two-pane) > .listbar:first-child, main.two-pane > .listbar:first-child
   .topbar nav a, .hmenu-button { padding: 1px 4px; }
   .own-lists { padding-left: 2px; }
 }
+@media (max-width: 440px) {
+  .later-word { display: none; }
+}
 @media (max-width: 400px) {
   .own-lists svg { width: 13px; }
   .topbar nav a { gap: 3px; }
@@ -364,5 +368,8 @@ main:not(.two-pane) > .listbar:first-child, main.two-pane > .listbar:first-child
 }
 /* a dimmed comment would dim its card too */
 .comment > .self.seen:has(.who-card) { opacity: 1; }
-.comment .reply { margin-left: 8px; color: var(--muted); }
+.hn-reply { display: inline-flex; align-items: center; gap: 4px; width: fit-content; margin-top: 6px; padding: 1px 8px; border: 1px solid #e3c8b0; border-radius: 999px; background: #fff; color: #a34400; font-size: 11px; line-height: 18px; }
+.hn-reply:hover { background: #fff1e4; text-decoration: none; }
+.hn-reply svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.hn-reply.story { margin-top: 0; font-size: 12px; line-height: 22px; align-self: center; }
 .comment .toggle { margin-right: 5px; }
