@@ -41,18 +41,39 @@ async function save(fetched) {
 }
 
 // One row per (story, commenter): how many comments they wrote there and the karma we hold (fetched_at 0 = none).
-const commenterRows = (ids) =>
-  all(
-    `WITH RECURSIVE t AS (
-       SELECT parent AS root, id, author, deleted, dead FROM items WHERE parent ${IN_IDS} AND type = 'comment'
-       UNION ALL
-       SELECT t.root, i.id, i.author, i.deleted, i.dead FROM items i JOIN t ON i.parent = t.id WHERE i.type = 'comment'
-     ),
-     c AS (SELECT root, author, CAST(count(*) AS INTEGER) AS n FROM t WHERE author IS NOT NULL AND NOT deleted AND NOT dead GROUP BY root, author)
+// A story's comments are found by their stored story id (items.root). Asked about a comment, it counts the
+// replies under it: that comment's thread is read the same way and walked in memory.
+const perAuthor = `c AS (SELECT root, author, CAST(count(*) AS INTEGER) AS n FROM t WHERE author IS NOT NULL AND NOT deleted AND NOT dead GROUP BY root, author)
      SELECT c.root, c.author, c.n, u.karma, coalesce(u.karma_at, 0) AS fetched_at
-     FROM c LEFT JOIN users u ON u.id = c.author`,
-    { ids: JSON.stringify(ids) },
-  )
+     FROM c LEFT JOIN users u ON u.id = c.author`
+async function commenterRows(ids) {
+  const comments = new Set((await all(`SELECT id FROM items WHERE id ${IN_IDS} AND type = 'comment'`, { ids: JSON.stringify(ids) })).map((r) => r.id))
+  const stories = ids.filter((id) => !comments.has(id))
+  const out = []
+  if (stories.length) {
+    out.push(...(await all(
+      `WITH t AS (SELECT root, author, deleted, dead FROM items WHERE root ${IN_IDS} AND type = 'comment'),
+       ${perAuthor}`,
+      { ids: JSON.stringify(stories) },
+    )))
+  }
+  if (comments.size) {
+    out.push(...(await all(
+      `WITH RECURSIVE thread AS MATERIALIZED (
+         SELECT id, parent, author, deleted, dead FROM items
+         WHERE type = 'comment' AND root IN (SELECT root FROM items WHERE id ${IN_IDS})
+       ),
+       t AS (
+         SELECT parent AS root, id, author, deleted, dead FROM thread WHERE parent ${IN_IDS}
+         UNION ALL
+         SELECT t.root, i.id, i.author, i.deleted, i.dead FROM thread i JOIN t ON i.parent = t.id
+       ),
+       ${perAuthor}`,
+      { ids: JSON.stringify([...comments]) },
+    )))
+  }
+  return out
+}
 
 // For one story's rows. known < commenters means some are still to be fetched; the averages leave those out.
 function sumUp(rows) {

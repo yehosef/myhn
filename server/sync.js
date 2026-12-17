@@ -12,6 +12,7 @@ import { statSync } from 'node:fs'
 import { run, wall, all, IN_IDS, Mutex, DATA_DIR } from './db.js'
 import { hub } from './hub.js'
 import { siteOf } from './site.js'
+import { linkRoots } from './roots.js'
 import { tagSummary } from './tags.js'
 
 const BASE = 'https://hacker-news.firebaseio.com/v0'
@@ -194,7 +195,7 @@ async function flush() {
 // ---------------------------------------------------------------- upsert + diff
 
 const SCALARS = ['type', 'author', 'text', 'url', 'title', 'score', 'descendants', 'parent', 'poll', 'parts', 'dead', 'deleted']
-const COLS = ['id', 'type', 'author', 'time', 'text', 'url', 'title', 'score', 'descendants', 'parent', 'poll', 'kids', 'parts', 'dead', 'deleted', 'first_seen', 'fetched_at', 'domain', 'site']
+const COLS = ['id', 'type', 'author', 'time', 'text', 'url', 'title', 'score', 'descendants', 'parent', 'poll', 'kids', 'parts', 'dead', 'deleted', 'first_seen', 'fetched_at', 'domain', 'site', 'root']
 
 function normalize(it) {
   return {
@@ -271,18 +272,11 @@ async function updateVolatile(rows) {
 const placeholders = (nRows, nCols) =>
   Array.from({ length: nRows }, (_, i) => `(${Array.from({ length: nCols }, (__, j) => `$${i * nCols + j + 1}`).join(',')})`).join(',')
 
-// Root story of each comment, found with one recursive query for the whole batch.
+// The story each of these comments is under, for telling open pages which threads changed.
 async function rootsOf(ids) {
   if (!ids.length) return new Map()
-  const found = await wall(
-    `WITH RECURSIVE up(origin, id, parent, depth) AS (
-       SELECT id, id, parent, 0 FROM items WHERE id ${IN_IDS}
-       UNION ALL
-       SELECT up.origin, i.id, i.parent, up.depth + 1 FROM items i JOIN up ON i.id = up.parent WHERE up.depth < 200)
-     SELECT origin, id AS root FROM up WHERE parent IS NULL`,
-    { ids: json(ids) },
-  )
-  return new Map(found.map((r) => [r.origin, r.root]))
+  const found = await wall(`SELECT id, coalesce(root, CASE WHEN parent IS NULL THEN id END) AS root FROM items WHERE id ${IN_IDS}`, { ids: json(ids) })
+  return new Map(found.filter((r) => r.root != null).map((r) => [r.id, r.root]))
 }
 
 // Browser notifications are coalesced and flushed twice a second.
@@ -338,7 +332,7 @@ async function applyBatchLocked(batch) {
     const quiet = quietIds.has(id)
     if (quiet && d.created) fill.stored++
     // first_seen 0 = not seen live (imported or backfilled)
-    if (d.write) (d.heavy ? fullRows : volatileRows).push({ ...n, first_seen: old?.first_seen ?? (quiet ? 0 : ts), fetched_at: ts })
+    if (d.write) (d.heavy ? fullRows : volatileRows).push({ ...n, first_seen: old?.first_seen ?? (quiet ? 0 : ts), fetched_at: ts, root: old?.root ?? null })
     for (const c of quiet ? [] : d.changes) {
       if ((c.old ?? '') === '' && (c.new ?? '') === '') continue
       changeRows.push([ts, 'item', String(id), c.field, c.old == null ? null : String(c.old), c.new == null ? null : String(c.new)])
@@ -355,6 +349,10 @@ async function applyBatchLocked(batch) {
     for (const w of fullRows) if (w.id > localMax) localMax = w.id
   }
   if (volatileRows.length) await updateVolatile(volatileRows)
+  await linkRoots(
+    applied.filter((a) => a.n.type === 'comment' && a.n.parent && olds.get(a.n.id)?.root == null).map((a) => ({ id: a.n.id, parent: a.n.parent })),
+    applied.filter((a) => a.n.type && !olds.get(a.n.id)?.type).map((a) => a.n.id),
+  )
   for (const id of fetched.keys()) {
     pending.delete(id) // stored
     mustRefresh.delete(id)

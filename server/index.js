@@ -1,12 +1,13 @@
 // One process: live HN sync into DuckDB, JSON API, browser event stream, static Vue build.
 import { statSync } from 'node:fs'
+import { createServer } from 'node:http'
 import { join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { all, get, IN_IDS, closeAll, DATA_DIR } from './db.js'
+import { all, get, IN_IDS, closeAll, noteUserWrite, DATA_DIR } from './db.js'
 import { timeRequest } from './perf.js'
 import { hub } from './hub.js'
 import { summaryState, startSummary, summarizeLater } from './summary.js'
-import { KINDS, savedIds, savedRows, addSaved, removeSaved, restoreSaved, markRead, addMine, editMine, mineOf } from './saved.js'
+import { KINDS, savedIds, savedPage, savedRows, addSaved, removeSaved, restoreSaved, markRead, addMine, editMine, mineOf } from './saved.js'
 import { startReplies, replyState, listReplies, markRepliesRead, setReplyUser } from './replies.js'
 import { getSeen, setSeen, recordOpen, annotate, SHOW } from './seen.js'
 import { sparks, MAX_IDS } from './spark.js'
@@ -41,8 +42,11 @@ const pub = (r) => ({
   deleted: !!r.deleted,
 })
 
+// Whose saves, tags, notes and read state a request is about. One person until there are accounts.
+const userOf = (req) => 1
+
 // Automatic topics and names, then the reader's own tags, note and hidden topics.
-const addAll = async (items) => addMine(await addTags(items))
+const addAll = async (items, user) => addMine(await addTags(items, user), user)
 
 const rowsByIds = (ids) => (ids.length ? all(`SELECT * FROM items WHERE id ${IN_IDS}`, { ids: JSON.stringify(ids) }) : [])
 
@@ -93,7 +97,7 @@ const pagesOf = (page, chunks) => chunks.map((c, i) => ({ page: page + i, ...c }
 
 // show: 'new' or 'activity' (see seen.js) leaves out the rest. keep: ids already on the reader's screen,
 // which stay even if they no longer qualify, so a row does not vanish after being opened.
-async function feedPage(feed, page, sort = 'rank', count = 1, show = null, keep = new Set(), tag = null) {
+async function feedPage(user, feed, page, sort = 'rank', count = 1, show = null, keep = new Set(), tag = null) {
   const row = await get('SELECT ids, updated_at FROM feeds WHERE feed = $feed', { feed })
   if (!row) return { feed, pageSize: PAGE_SIZE, sort, total: 0, updatedAt: 0, pages: [{ page, ids: [], stories: [] }] }
   const ranking = JSON.parse(row.ids)
@@ -108,8 +112,8 @@ async function feedPage(feed, page, sort = 'rank', count = 1, show = null, keep 
     // Sorting and filtering need every item of the list (at most 500, normally all stored already).
     await ensureItems(ranking, { timeoutMs: 8000 })
     let list = (await rowsByIds(ranking)).filter((r) => live(r)).map(pub)
-    if (wanted) list = (await annotate(list, feed)).filter((s) => wanted(s) || keep.has(s.id))
-    if (tag) list = (await addAll(list)).filter((s) => s.tags?.includes(tag) || s.mine?.includes(tag))
+    if (wanted) list = (await annotate(list, user, feed)).filter((s) => wanted(s) || keep.has(s.id))
+    if (tag) list = (await addAll(list, user)).filter((s) => s.tags?.includes(tag) || s.mine?.includes(tag))
     list.sort((a, b) => (SORTS[sort]?.(a, b) || 0) || rankOf.get(a.id) - rankOf.get(b.id))
     total = list.length
     rows = list.slice(offset, offset + span)
@@ -127,8 +131,8 @@ async function feedPage(feed, page, sort = 'rank', count = 1, show = null, keep 
     chunks.push({ ids: part.map((r) => r.id), stories })
   }
   const shown = chunks.flatMap((c) => c.stories)
-  await annotate(shown, feed)
-  await addAll(shown)
+  await annotate(shown, user, feed)
+  await addAll(shown, user)
   return { feed, pageSize: PAGE_SIZE, sort, total, updatedAt: row.updated_at, pages: pagesOf(page, chunks) }
 }
 
@@ -136,15 +140,11 @@ async function feedPage(feed, page, sort = 'rank', count = 1, show = null, keep 
 
 // Read later and Saved. Their own order is latest addition first; a row is "seen" once opened from here.
 // Saved also holds comments. A row whose item is gone from the local copy, or was removed on HN, shows the
-// copy taken when it was saved. q: words that must all appear in the title, site, author, text, tags,
-// names, own tags, note or summary. The result carries the own tags and topics of the searched list
-// with their counts (facets), for the tag column.
-const stripHtml = (h) => (h ?? '').replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/&[a-z#0-9]+;/g, ' ')
-const hostOf = (u) => (u && URL.canParse(u) ? new URL(u).hostname.replace(/^www\./, '') : '')
-
-async function savedFeed(kind, page, sort, count = 1, tag = null, q = '') {
-  const rows = await savedRows(kind)
-  let list = rows.map((r) => {
+// copy taken when it was saved. Searching, counting tags and paging happen in saved.js; only the rows on
+// the requested pages are read and annotated here.
+async function savedFeed(user, kind, page, sort, count = 1, tag = null, q = '') {
+  const { ids, total, facets } = await savedPage(user, kind, { sort, tag, q, offset: (page - 1) * PAGE_SIZE, limit: count * PAGE_SIZE })
+  const shown = (await savedRows(user, kind, ids)).map((r) => {
     const gone = r.id == null || !!r.deleted || !!r.dead
     const base = r.id == null ? { id: r.saved_id, type: r.saved_type } : pub(r)
     return {
@@ -163,47 +163,23 @@ async function savedFeed(kind, page, sort, count = 1, tag = null, q = '') {
       read: !!r.read_at,
     }
   })
-  await annotate(list)
-  for (const s of list) s.seen = s.read
-  await addAll(list)
-  const words = q.toLowerCase().split(/\s+/).filter(Boolean)
-  if (words.length) {
-    const ids = list.map((s) => s.id)
-    const sums = new Map(
-      ids.length ? (await all(`SELECT item_id, summary FROM summaries WHERE item_id ${IN_IDS}`, { ids: JSON.stringify(ids) })).map((r) => [r.item_id, r.summary]) : [],
-    )
-    list = list.filter((s) => {
-      const hay = [s.title, s.storyTitle, hostOf(s.url), s.by, stripHtml(s.text), ...(s.tags ?? []), ...(s.tagNames ?? []), ...(s.mine ?? []), s.note, sums.get(s.id)]
-        .filter(Boolean)
-        .join('\n')
-        .toLowerCase()
-      return words.every((w) => hay.includes(w))
-    })
-  }
-  const count1 = (key) => {
-    const n = new Map()
-    for (const s of list) for (const t of new Set(s[key] ?? [])) n.set(t, (n.get(t) ?? 0) + 1)
-    return [...n].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([t, c]) => ({ tag: t, n: c }))
-  }
-  const facets = { mine: count1('mine'), topics: count1('tags'), uncategorized: list.filter((s) => !s.mine?.length).length }
-  if (tag === '-') list = list.filter((s) => !s.mine?.length) // Uncategorized: none of the reader's own tags
-  else if (tag) list = list.filter((s) => s.tags?.includes(tag) || s.mine?.includes(tag))
-  if (SORTS[sort]) list.sort(SORTS[sort])
+  await annotate(shown, user)
+  for (const s of shown) s.seen = s.read
+  await addAll(shown, user)
   const chunks = []
   for (let i = 0; i < count; i++) {
-    const start = (page - 1 + i) * PAGE_SIZE
-    const part = list.slice(start, start + PAGE_SIZE)
+    const part = shown.slice(i * PAGE_SIZE, (i + 1) * PAGE_SIZE)
     chunks.push({ ids: part.map((s) => s.id), stories: part })
   }
-  const shown = chunks.flatMap((c) => c.stories)
   if (kind === 'later') for (const s of shown) if (s.url) s.summary = await summaryState(s.id)
-  return { feed: kind, pageSize: PAGE_SIZE, sort, total: list.length, facets, updatedAt: Date.now(), pages: pagesOf(page, chunks) }
+  return { feed: kind, pageSize: PAGE_SIZE, sort, total, facets, updatedAt: Date.now(), pages: pagesOf(page, chunks) }
 }
 
 // GET: the reader's own tags, note and hidden topics on one item, with completions and suggestions.
 // POST: one change ({ addTag | removeTag | hideTag | showTag | note }).
 async function mineApi(req, server, id) {
-  if (req.method === 'GET') return json({ ...(await mineOf(id)), ...(await topicsOf(id)) })
+  const user = userOf(req)
+  if (req.method === 'GET') return json({ ...(await mineOf(user, id)), ...(await topicsOf(user, id)) })
   if (req.method !== 'POST') return json({ error: 'method not allowed' }, 405)
   if (!localOnly(req, server)) return json({ error: 'This can only be changed from the computer running the reader' }, 403)
   const body = await req.json().catch(() => ({}))
@@ -211,36 +187,37 @@ async function mineApi(req, server, id) {
   for (const k of ['addTag', 'removeTag', 'hideTag', 'showTag', 'note']) if (typeof body[k] === 'string') change[k] = body[k]
   if (!Object.keys(change).length) return json({ error: 'nothing to change' }, 400)
   try {
-    await editMine(id, change)
+    await editMine(user, id, change)
   } catch (e) {
     return json({ error: e.message }, 400)
   }
-  return json({ ...(await mineOf(id)), ...(await topicsOf(id)) })
+  return json({ ...(await mineOf(user, id)), ...(await topicsOf(user, id)) })
 }
-const topicsOf = async (id) => {
-  const [s] = await addTags([{ id }])
+const topicsOf = async (user, id) => {
+  const [s] = await addTags([{ id }], user)
   const tagged = !!(await get('SELECT 1 AS x FROM tagged WHERE item_id = $id', { id }))
   return { tags: s.tags ?? [], tagNames: s.tagNames ?? [], tagsUnsure: !!s.tagsUnsure, tagged }
 }
 
 // GET: which stories are on the lists. POST adds, undoes a removal, or notes a read; DELETE removes.
 async function savedApi(req, server) {
-  if (req.method === 'GET') return json(await savedIds())
+  const user = userOf(req)
+  if (req.method === 'GET') return json(await savedIds(user))
   if (!localOnly(req, server)) return json({ error: 'This can only be changed from the computer running the reader' }, 403)
   const body = await req.json().catch(() => ({}))
   const valid = (id) => Number.isInteger(id) && id > 0 && id < 2 ** 31
   if (req.method === 'POST' && body.read && valid(body.id)) {
-    await markRead(body.id)
+    await markRead(user, body.id)
     return json({ ok: true })
   }
   const ids = Array.isArray(body.ids) ? body.ids : [body.id]
   if (!KINDS.includes(body.kind) || !ids.length || !ids.every(valid)) return json({ error: 'kind and id required' }, 400)
-  if (req.method === 'DELETE') await removeSaved(ids, body.kind)
+  if (req.method === 'DELETE') await removeSaved(user, ids, body.kind)
   else if (req.method !== 'POST') return json({ error: 'method not allowed' }, 405)
-  else if (body.undo) await restoreSaved(ids, body.kind)
+  else if (body.undo) await restoreSaved(user, ids, body.kind)
   else {
     try {
-      await addSaved(ids[0], body.kind)
+      await addSaved(user, ids[0], body.kind)
     } catch (e) {
       return json({ error: e.message }, 400)
     }
@@ -310,10 +287,11 @@ async function itemHistory(id) {
   if (!row) return null
   const score = []
   const descendants = []
+  const since = Math.max(0, (row.time ?? 0) * 1000 - 86_400_000) // nothing about it is older; skips the history before it
   const points = await all(
     `SELECT ts, field, CAST(new_value AS INTEGER) AS v FROM hist.changes
-     WHERE kind = 'item' AND id = $id AND field IN ('score','descendants') ORDER BY ts`,
-    { id: String(id) },
+     WHERE ts >= $since AND kind = 'item' AND id = $id AND field IN ('score','descendants') ORDER BY ts`,
+    { id: String(id), since },
   )
   for (const r of points) (r.field === 'score' ? score : descendants).push([r.ts, r.v])
   const ranks = {}
@@ -337,15 +315,15 @@ async function itemHistory(id) {
   }
   const changes = await all(
     `SELECT ts, field, old_value AS "old", new_value AS "new" FROM hist.changes
-     WHERE kind = 'item' AND id = $id AND field NOT IN ('score','descendants') ORDER BY ts DESC LIMIT 50`,
-    { id: String(id) },
+     WHERE ts >= $since AND kind = 'item' AND id = $id AND field NOT IN ('score','descendants') ORDER BY ts DESC LIMIT 50`,
+    { id: String(id), since },
   )
   return { id, firstSeen: row.first_seen, score, descendants, ranks, changes }
 }
 
 // ------------------------------------------------------------------ users
 
-async function userPage(id) {
+async function userPage(user, id) {
   let u = await get('SELECT * FROM users WHERE id = $id', { id })
   if (!u || Date.now() - u.fetched_at > USER_TTL) {
     try {
@@ -363,8 +341,8 @@ async function userPage(id) {
     .map((i) => byId.get(i))
     .filter((r) => r && r.type === 'story' && r.title && !r.dead && !r.deleted) // HN serves bare stubs for removed stories
     .map(pub)
-  await annotate(stories)
-  await addAll(stories)
+  await annotate(stories, user)
+  await addAll(stories, user)
   return { id: u.id, created: u.created, karma: u.karma, about: u.about, submittedCount: submitted.length, stories }
 }
 
@@ -397,10 +375,7 @@ const keepParam = (url) => new Set((url.searchParams.get('keep') ?? '').split(',
 async function api(req, url, server) {
   const p = url.pathname
   let m
-  if (p === '/api/events') {
-    server.timeout(req, 0)
-    return hub.sse([['status', getStatus()], ['seen', await getSeen()], ['replies', await replyState()]])
-  }
+  if (req.method !== 'GET' && req.method !== 'HEAD') noteUserWrite()
   if (p === '/api/replies') return json(await listReplies())
   if (p === '/api/replies/user' || p === '/api/replies/read') {
     if (req.method !== 'POST') return json({ error: 'method not allowed' }, 405)
@@ -445,18 +420,18 @@ async function api(req, url, server) {
     return json(await tagStatus())
   }
   if (p === '/api/seen') {
-    if (req.method === 'GET') return json(await getSeen())
+    if (req.method === 'GET') return json(await getSeen(userOf(req)))
     if (req.method !== 'POST') return json({ error: 'method not allowed' }, 405)
     if (!localOnly(req, server)) return json({ error: 'This can only be changed from the computer running the reader' }, 403)
     const body = await req.json().catch(() => ({}))
-    return json(await setSeen(body.at))
+    return json(await setSeen(userOf(req), body.at))
   }
   if (p === '/api/opened') {
     if (req.method !== 'POST') return json({ error: 'method not allowed' }, 405)
     if (!localOnly(req, server)) return json({ error: 'This can only be changed from the computer running the reader' }, 403)
     const id = Number((await req.json().catch(() => ({}))).id)
     if (!Number.isInteger(id) || id <= 0 || id >= 2 ** 31) return json({ error: 'id required' }, 400)
-    return json(await recordOpen(id))
+    return json(await recordOpen(userOf(req), id))
   }
   if (p === '/api/spark') return json(await sparks(idsParam(url)))
   if (p === '/api/karma') return json(await listKarma(idsParam(url)))
@@ -473,13 +448,13 @@ async function api(req, url, server) {
   }
   if ((m = p.match(/^\/api\/feed\/(later|saved)$/))) {
     const q = (url.searchParams.get('q') ?? '').slice(0, 200)
-    return json(await savedFeed(m[1], pageParam(url), url.searchParams.get('sort'), countParam(url), tagParam(url), q))
+    return json(await savedFeed(userOf(req), m[1], pageParam(url), url.searchParams.get('sort'), countParam(url), tagParam(url), q))
   }
   if ((m = p.match(/^\/api\/feed\/(\w+)$/))) {
     if (!FEEDS[m[1]]) return json({ error: 'unknown feed' }, 404)
     const sort = url.searchParams.get('sort')
     const show = url.searchParams.get('show')
-    return json(await feedPage(m[1], pageParam(url), SORTS[sort] ? sort : 'rank', countParam(url), show, keepParam(url), tagParam(url)))
+    return json(await feedPage(userOf(req), m[1], pageParam(url), SORTS[sort] ? sort : 'rank', countParam(url), show, keepParam(url), tagParam(url)))
   }
   if ((m = p.match(/^\/api\/item\/(\d+)\/summary$/))) {
     const id = Number(m[1])
@@ -502,12 +477,12 @@ async function api(req, url, server) {
   }
   if ((m = p.match(/^\/api\/item\/(\d+)$/))) {
     const tree = await itemTree(Number(m[1]))
-    if (tree) await addAll([tree])
+    if (tree) await addAll([tree], userOf(req))
     return tree ? json(tree) : json({ error: 'not found' }, 404)
   }
   if ((m = p.match(/^\/api\/user\/([^/]+)$/))) {
     try {
-      return json(await userPage(decodeURIComponent(m[1])))
+      return json(await userPage(userOf(req), decodeURIComponent(m[1])))
     } catch {
       return json({ error: 'not found' }, 404)
     }
@@ -532,23 +507,69 @@ function serveStatic(pathname) {
   return new Response(Bun.file(join(DIST, 'index.html')), { headers: { 'Cache-Control': 'no-cache' } })
 }
 
-const server = Bun.serve({
-  port: PORT,
-  hostname: HOST,
-  idleTimeout: 255,
-  async fetch(req, server) {
-    const url = new URL(req.url)
-    try {
-      if (!OWN_NAMES.has(url.hostname)) return json({ error: 'Open the reader as http://localhost' }, 403)
-      if (url.pathname === '/api/events') return await api(req, url, server)
-      if (url.pathname.startsWith('/api/')) return await timeRequest(req, url.pathname, DATA_DIR, () => api(req, url, server))
-      return serveStatic(url.pathname)
-    } catch (e) {
-      console.error(new Date().toISOString(), 'request failed', url.pathname, e)
-      return json({ error: 'internal error' }, 500)
+// The server is node:http, because the event stream needs to see how much is waiting to be sent to each
+// browser (see hub.js). Everything else is written against Request and Response and converted here.
+const addresses = new WeakMap() // Request -> the caller's IP
+const peer = { requestIP: (req) => ({ address: addresses.get(req) }) }
+const MAX_BODY = 1024 * 1024
+
+async function toRequest(req, url) {
+  let body
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    const parts = []
+    let size = 0
+    for await (const part of req) {
+      if ((size += part.length) > MAX_BODY) return null
+      parts.push(part)
     }
-  },
+    body = Buffer.concat(parts)
+  }
+  const headers = new Headers()
+  for (let i = 0; i < req.rawHeaders.length; i += 2) headers.append(req.rawHeaders[i], req.rawHeaders[i + 1])
+  const request = new Request(url, { method: req.method, headers, body })
+  addresses.set(request, req.socket.remoteAddress)
+  return request
+}
+
+async function handle(req, url) {
+  if (url.pathname.startsWith('/api/')) return timeRequest(req, url.pathname, DATA_DIR, () => api(req, url, peer))
+  return serveStatic(url.pathname)
+}
+
+const server = createServer(async (req, res) => {
+  const host = `http://${req.headers.host}`
+  let out
+  let pathname = req.url
+  try {
+    if (!URL.canParse(host) || !OWN_NAMES.has(new URL(host).hostname) || !req.url.startsWith('/')) out = json({ error: 'Open the reader as http://localhost' }, 403)
+    else {
+      const url = new URL(host + req.url)
+      pathname = url.pathname
+      if (pathname === '/api/events') {
+        const user = userOf(req)
+        return hub.sse(res, user, [['status', getStatus()], ['seen', await getSeen(user)], ['replies', await replyState()]])
+      }
+      const request = await toRequest(req, url)
+      out = request ? await handle(request, url) : json({ error: 'request too large' }, 413)
+    }
+  } catch (e) {
+    console.error(new Date().toISOString(), 'request failed', pathname, e)
+    out = json({ error: 'internal error' }, 500)
+  }
+  try {
+    const data = Buffer.from(await out.arrayBuffer())
+    res.writeHead(out.status, { ...Object.fromEntries(out.headers), 'Content-Length': data.length })
+    res.end(req.method === 'HEAD' ? undefined : data)
+  } catch (e) {
+    console.error(new Date().toISOString(), 'response failed', pathname, e)
+    res.destroy()
+  }
 })
+server.on('error', (e) => {
+  console.error(new Date().toISOString(), 'server failed', e)
+  process.exit(1)
+})
+await new Promise((ready) => server.listen(PORT, HOST, ready))
 
 process.on('unhandledRejection', (e) => console.error(new Date().toISOString(), 'unhandledRejection', e))
 for (const sig of ['SIGINT', 'SIGTERM']) {
@@ -565,4 +586,4 @@ const catchUpSummaries = () => summarizeLater().catch((e) => console.error(new D
 catchUpSummaries()
 setInterval(catchUpSummaries, 3_600_000)
 startTagging().catch((e) => console.error(new Date().toISOString(), 'tagging did not start', e.message))
-console.log(`hn-reader listening on http://localhost:${server.port}`)
+console.log(`hn-reader listening on http://localhost:${server.address().port}`)

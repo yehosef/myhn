@@ -6,31 +6,30 @@
 import { run, get, all, wall, IN_IDS } from './db.js'
 import { hub } from './hub.js'
 
-const KEY = 'seen_at'
 const RANKED = new Set(['top', 'best', 'ask', 'show'])
 const SAME_VISIT_S = 600 // reopening within this keeps what was new on the first look
 
-export async function getSeen() {
-  const row = await get('SELECT v FROM meta WHERE k = $k', { k: KEY })
-  return { at: Number(row?.v) || 0 }
+export async function getSeen(user) {
+  const row = await get('SELECT seen_at AS at FROM seen_marks WHERE user_id = $user', { user })
+  return { at: row?.at || 0 }
 }
 
 /** at: unix seconds; omitted = now. Returns the new mark and the one it replaced (for undo). */
-export async function setSeen(at) {
-  const prev = (await getSeen()).at
+export async function setSeen(user, at) {
+  const prev = (await getSeen(user)).at
   const now = Math.floor(Date.now() / 1000)
   const next = Number.isFinite(at) ? Math.max(0, Math.min(now, Math.floor(at))) : now
-  await run('INSERT OR REPLACE INTO meta VALUES ($k, $v)', { k: KEY, v: String(next) })
-  hub.send('seen', { at: next })
+  await run('INSERT OR REPLACE INTO seen_marks VALUES ($user, $at)', { user, at: next })
+  hub.sendTo(user, 'seen', { at: next })
   return { at: next, prev }
 }
 
 /** Records that a story's page was opened. Returns { prev }: when it was opened before, or 0. */
-export async function recordOpen(id) {
+export async function recordOpen(user, id) {
   const now = Math.floor(Date.now() / 1000)
-  const row = (await wall('SELECT opened_at, prev_at FROM opened WHERE item_id = $id', { id }))[0]
+  const row = (await wall('SELECT opened_at, prev_at FROM opened WHERE user_id = $user AND item_id = $id', { user, id }))[0]
   const prev = !row ? 0 : now - row.opened_at > SAME_VISIT_S ? row.opened_at : row.prev_at
-  await run('INSERT OR REPLACE INTO opened VALUES ($id, $at, $prev)', { id, at: now, prev })
+  await run('INSERT OR REPLACE INTO opened VALUES ($user, $id, $at, $prev)', { user, id, at: now, prev })
   return { prev }
 }
 
@@ -49,12 +48,12 @@ async function listedAt(feed, at) {
  * Adds `seen` to each story and, for seen ones, newComments: stored replies at any depth that are
  * newer than the later of the mark and the last visit. feed: the list the stories are shown in.
  */
-export async function annotate(stories, feed = null) {
+export async function annotate(stories, user, feed = null) {
   if (!stories.length) return stories
-  const { at } = await getSeen()
+  const { at } = await getSeen(user)
   const listed = await listedAt(feed, at)
   const opened = new Map(
-    (await all(`SELECT item_id, opened_at FROM opened WHERE item_id ${IN_IDS}`, { ids: JSON.stringify(stories.map((s) => s.id)) })).map((r) => [r.item_id, r.opened_at]),
+    (await all(`SELECT item_id, opened_at FROM opened WHERE user_id = $user AND item_id ${IN_IDS}`, { user, ids: JSON.stringify(stories.map((s) => s.id)) })).map((r) => [r.item_id, r.opened_at]),
   )
   const since = new Map() // seen stories only: comments after this moment are new
   for (const s of stories) {
@@ -67,18 +66,12 @@ export async function annotate(stories, feed = null) {
   }
   if (!since.size) return stories
   const rows = await all(
-    `WITH RECURSIVE base AS (
+    `WITH base AS (
        SELECT unnest(CAST($ids AS INTEGER[])) AS root, unnest(CAST($since AS BIGINT[])) AS since
-     ),
-     t AS (
-       SELECT parent AS root, id, time, deleted, dead FROM items
-       WHERE parent IN (SELECT root FROM base) AND type = 'comment'
-       UNION ALL
-       SELECT t.root, i.id, i.time, i.deleted, i.dead FROM items i JOIN t ON i.parent = t.id
-       WHERE i.type = 'comment'
      )
-     SELECT t.root, count(*) AS n FROM t JOIN base USING (root)
-     WHERE t.time > base.since AND NOT t.deleted AND NOT t.dead GROUP BY t.root`,
+     SELECT i.root, count(*) AS n FROM items i JOIN base ON i.root = base.root
+     WHERE i.root IN (SELECT root FROM base) AND i.type = 'comment'
+       AND i.time > base.since AND NOT i.deleted AND NOT i.dead GROUP BY i.root`,
     { ids: JSON.stringify([...since.keys()]), since: JSON.stringify([...since.values()]) },
   )
   const counts = new Map(rows.map((r) => [r.root, r.n]))

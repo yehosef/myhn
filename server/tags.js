@@ -122,7 +122,7 @@ async function untaggedSaved() {
             any_value(coalesce(s.url, i.url)) AS url, any_value(coalesce(s.text, i.text)) AS text
      FROM saved s LEFT JOIN items i ON i.id = s.item_id
      WHERE s.removed_at IS NULL AND s.item_id NOT IN (SELECT item_id FROM tagged)
-     GROUP BY s.item_id ORDER BY added DESC`,
+     GROUP BY s.item_id ORDER BY added DESC`, // everyone's saves: topics belong to the item
   )
 }
 
@@ -305,17 +305,17 @@ export async function tagStatus() {
 
 /**
  * Adds tags (topics, in order), names and tagsUnsure to story objects, in place. Topics and names the
- * reader hid on an item (hidden_tags, one user for now) are left out everywhere.
+ * reader hid on an item (hidden_tags) are left out everywhere for that reader.
  */
-export async function addTags(stories) {
+export async function addTags(stories, user) {
   const ids = stories.map((s) => s.id).filter(Boolean)
   if (!ids.length) return stories
   const rows = await all(
     `SELECT t.item_id, t.tag, t.kind, g.sure FROM tags t JOIN tagged g ON g.item_id = t.item_id
      WHERE t.item_id ${IN_IDS}
-       AND NOT EXISTS (SELECT 1 FROM hidden_tags h WHERE h.user_id = 1 AND h.item_id = t.item_id AND h.tag = t.tag)
+       AND NOT EXISTS (SELECT 1 FROM hidden_tags h WHERE h.user_id = $user AND h.item_id = t.item_id AND h.tag = t.tag)
      ORDER BY t.item_id, t.kind DESC, t.pos`,
-    { ids: JSON.stringify(ids) },
+    { user, ids: JSON.stringify(ids) },
   )
   const by = new Map()
   for (const r of rows) {

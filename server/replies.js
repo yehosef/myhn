@@ -86,11 +86,8 @@ export async function listReplies() {
   const roots = new Map()
   if (rows.length) {
     const found = await all(
-      `WITH RECURSIVE up(origin, id, parent, title, depth) AS (
-         SELECT id, id, parent, title, 0 FROM items WHERE id ${IN_IDS}
-         UNION ALL
-         SELECT up.origin, i.id, i.parent, i.title, up.depth + 1 FROM items i JOIN up ON i.id = up.parent WHERE up.depth < 200)
-       SELECT origin, id, title FROM up WHERE parent IS NULL`,
+      `SELECT c.id AS origin, r.id, r.title FROM items c JOIN items r ON r.id = c.root
+       WHERE c.id ${IN_IDS}`,
       { ids: JSON.stringify(rows.map((r) => r.id)) },
     )
     for (const r of found) roots.set(r.origin, { id: r.id, title: r.title })
