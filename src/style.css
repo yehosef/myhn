@@ -387,8 +387,8 @@ main:not(.two-pane) > .listbar:first-child, main.two-pane > .listbar:first-child
 .hn-reply:hover { background: #fff1e4; text-decoration: none; }
 .hn-reply svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 /* Next to Done and Save it is one of them: same height, same neutral look. */
-.hn-reply.story { margin-top: 0; font-size: 12px; line-height: 16px; padding: 2px 10px; align-self: stretch; border-color: #cfd6dd; color: #4b5560; }
-.hn-reply.story:hover { color: #a34400; border-color: #e3c8b0; }
+.hn-reply.on-item { margin-top: 0; font-size: 12px; line-height: 16px; padding: 2px 10px; align-self: stretch; border-color: #cfd6dd; color: #4b5560; }
+.hn-reply.on-item:hover { color: #a34400; border-color: #e3c8b0; }
 .comment .toggle { margin-right: 5px; }
 
 /* Own tags (orange) ahead of the automatic topics (grey), and notes */

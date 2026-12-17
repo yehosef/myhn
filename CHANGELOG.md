@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.39.4 — 2026-12-18
+
+- On a story page, the Reply on HN button is spaced from Save by the same gap as Save from Done. It had been pulled against Save.
+
+Deploy target: local pm2 app `hn-reader` on port 9001 (`bun run build`, no restart).
+
 ## 0.39.3 — 2026-12-18
 
 - On a story page, the Reply on HN button is the same height and color as Done and Save, and sits level with them.

@@ -78,6 +78,6 @@ const onLater = () => (props.labels ? saved.later.has(props.id) : props.done)
       <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M2.5 2.5h5.2l6 6-5.2 5.2-6-6Z" /><circle cx="5.3" cy="5.3" r="0.9" /></svg>
       <span v-if="labels">Categories</span>
     </button>
-    <a v-if="labels && !comment" class="hn-reply story" :href="`https://news.ycombinator.com/item?id=${id}`" target="_blank" rel="noopener"><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M6.5 3 3 6.5 6.5 10M3 6.5h6.5a3.5 3.5 0 0 1 3.5 3.5v2.5" /></svg>Reply on HN</a>
+    <a v-if="labels && !comment" class="hn-reply on-item" :href="`https://news.ycombinator.com/item?id=${id}`" target="_blank" rel="noopener"><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M6.5 3 3 6.5 6.5 10M3 6.5h6.5a3.5 3.5 0 0 1 3.5 3.5v2.5" /></svg>Reply on HN</a>
   </span>
 </template>
