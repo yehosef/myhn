@@ -34,10 +34,30 @@ export class Mutex {
   }
 }
 
+// Runs each job on a connection of its own, the next free one. API reads go through several, so a small
+// query (the tag panel, say) does not wait in line behind a list that takes a few hundred milliseconds.
+class Pool {
+  waiting = []
+  constructor(conns) {
+    this.conns = conns
+    this.free = [...conns]
+  }
+  async run(fn) {
+    const conn = this.free.pop() ?? (await new Promise((r) => this.waiting.push(r)))
+    try {
+      return await fn(conn)
+    } finally {
+      const next = this.waiting.shift()
+      if (next) next(conn)
+      else this.free.push(conn)
+    }
+  }
+}
+
 const writerConn = await instance.connect() // sync worker: all writes, plus reads that must see them
-const readerConn = await instance.connect() // API reads, never blocked by a write in progress
 const wLock = new Mutex()
-const rLock = new Mutex()
+const READERS = Number(process.env.HN_DUCKDB_READERS || 4)
+const readers = new Pool(await Promise.all(Array.from({ length: READERS }, () => instance.connect()))) // API reads
 
 const rows = (result) =>
   result.getRowObjects().map((r) => {
@@ -50,7 +70,7 @@ export const run = (sql, params) => timed(wLock, sql, () => writerConn.run(sql, 
 /** Read on the writer connection (sees every committed write, queues with writes). */
 export const wall = (sql, params) => timed(wLock, sql, async () => rows(await writerConn.runAndReadAll(sql, params)))
 /** Read on the API connection. BIGINT values come back as numbers. */
-export const all = (sql, params) => timed(rLock, sql, async () => rows(await readerConn.runAndReadAll(sql, params)))
+export const all = (sql, params) => timed(readers, sql, async (conn) => rows(await conn.runAndReadAll(sql, params)))
 export const get = async (sql, params) => (await all(sql, params))[0]
 
 // `IN` clause that takes a JSON array of ints as $ids, so one prepared statement serves any list length.
@@ -224,7 +244,7 @@ export async function closeAll() {
   } catch {}
   try {
     writerConn.closeSync()
-    readerConn.closeSync()
+    for (const conn of readers.conns) conn.closeSync()
     instance.closeSync()
   } catch {}
 }

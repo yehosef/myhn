@@ -13,10 +13,10 @@ export async function timed(lock, sql, fn) {
   const req = store.getStore()
   if (!req) return lock.run(fn)
   const asked = performance.now()
-  return lock.run(async () => {
+  return lock.run(async (conn) => {
     const began = performance.now()
     try {
-      return await fn()
+      return await fn(conn)
     } finally {
       const ran = performance.now() - began
       req.queries++

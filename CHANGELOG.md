@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.34.1 — 2026-12-17
+
+- The tag panel and other small actions no longer wait in line while a list loads. Database reads ran one at a time; they now run on four connections.
+- `bun run bench` times the main lists and the tag panel, alone and during a page load.
+
+Deploy target: local pm2 app `hn-reader` on port 9001 (`pm2 restart hn-reader`).
+
 ## 0.34.0 — 2026-12-17
 
 - The server logs every request that takes over 300 ms, with how long it waited for the database, how long its queries ran and how loaded the machine was. `bun run slow` prints the summary.
