@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.33.0 — 2026-12-17
+
+- The karma number beside a name is colored by level: grey under 31 (can't flag yet), green 31 to 500 (can flag), blue 501 to 5k (can downvote), purple 5k to 25k, magenta above 25k. The card on a name says which level it is.
+- Reply and save on a comment are icons, shown only on the comment under the mouse. A saved comment keeps its bookmark showing. On a touch screen they always show.
+
+Deploy target: local pm2 app `hn-reader` on port 9001 (`bun run build`, no restart).
+
 ## 0.32.1 — 2026-12-17
 
 - Reply and save on a comment are small text in its name line, instead of two buttons under every comment.

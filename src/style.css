@@ -361,6 +361,11 @@ main:not(.two-pane) > .listbar:first-child, main.two-pane > .listbar:first-child
 /* member names: karma and hover card */
 .who { position: relative; display: inline-block; }
 .who-karma { color: var(--muted); }
+.k0 { color: #9b9b93; }
+.k1 { color: #5b8c3e; }
+.k2 { color: #3b78b5; }
+.k3 { color: #7b54c0; }
+.k4 { color: #b03a87; }
 .who-card {
   position: absolute; top: 100%; left: 0; z-index: 5; display: flex; flex-direction: column; gap: 2px;
   padding: 7px 10px; white-space: nowrap; font-size: 11px; font-weight: normal; line-height: 1.5; color: var(--fg);
@@ -386,10 +391,14 @@ a.tag.mine:hover { background: #ffe2c9; border-color: #e09050; color: #7a3300; }
 .story:has(.saved-comment) .body { flex: 1; }
 .saved-comment { margin: 3px 0 2px; padding: 4px 8px; border-left: 2px solid #e3c8b0; font-size: 13px; line-height: 1.45; color: #333; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
 .saved-comment p { margin: 0.3em 0 0; }
-.comment .act { margin-left: 3px; color: var(--muted); white-space: nowrap; }
-.comment .act a, .comment .act button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
-.comment .act a:hover, .comment .act button:hover { color: #a34400; text-decoration: underline; }
-.comment .act button.on { color: #a34400; }
+.comment .acts { display: inline-flex; gap: 2px; margin-left: 4px; vertical-align: middle; }
+.comment .act { display: inline-flex; padding: 2px 4px; border: 0; border-radius: 5px; background: none; color: var(--muted); cursor: pointer; opacity: 0; transition: opacity 0.1s; }
+.comment .act svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.comment > .self:hover .act, .comment .act:focus-visible, .comment .act.on { opacity: 1; }
+.comment .act:hover { color: #a34400; background: #fff0e4; }
+.comment .act.on { color: #a34400; }
+.comment .act.on path { fill: currentColor; }
+@media (hover: none) { .comment .act { opacity: 1; padding: 4px 7px; } }
 
 /* The tag panel under a saved item */
 .story:has(> .save-panel) { flex-wrap: wrap; }

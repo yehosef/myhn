@@ -41,6 +41,17 @@ export const karmaTip = (k) =>
     k.known < k.commenters ? `${k.known} of ${k.commenters} people looked up so far.` : "",
   ].filter(Boolean).join("\n")
 
+// Karma levels, for coloring the number beside a name. The first two edges are what HN unlocks (flagging
+// at 31, downvoting comments at 501); the top two split the rest of the people who comment.
+const LEVELS = [
+  { from: 25000, key: 'k4', says: 'Very high karma (25k+)' },
+  { from: 5000, key: 'k3', says: 'High karma (5k to 25k)' },
+  { from: 501, key: 'k2', says: 'Can downvote comments (501+)' },
+  { from: 31, key: 'k1', says: 'Can flag, no downvoting yet (31 to 500)' },
+  { from: -Infinity, key: 'k0', says: "Can't flag yet (under 31)" },
+]
+export const karmaLevel = (n) => LEVELS.find((l) => n >= l.from)
+
 // 950 -> "950", 18,400 -> "18k", 5,968,963 -> "6.0M"
 export function shortNumber(n) {
   if (n < 1000) return String(n)
