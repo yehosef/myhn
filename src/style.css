@@ -249,6 +249,8 @@ a.tag:hover { background: #e6edf3; border-color: #9fb0c0; color: #1f2933; text-d
 .pane-list .story .stats { order: 2; flex: 1 0 100%; flex-direction: row; justify-content: flex-start; gap: 10px; }
 .pane-list .stat .n { width: auto; }
 .pane-list .stat .num { min-width: 0; }
+.pane-list .story .stats { flex-wrap: wrap; }
+.pane-list .stat .new-count { display: inline; }
 .pane-list .stat .line { width: auto; }
 .pane-list .story.selected { background: #fff; border-left-color: var(--accent); }
 .pane-list .story .title { font-size: 14px !important; line-height: 1.25; }
@@ -345,6 +347,8 @@ main:not(.two-pane) > .listbar:first-child, main.two-pane > .listbar:first-child
   .stat .n { width: auto; }
   .stat .num { min-width: 0; }
   .stat .line { width: auto; }
+  .story .stats { flex-wrap: wrap; }
+  .stat .new-count { display: inline; }
 }
 
 /* story page: "only new" switch, folded threads, shortened context */

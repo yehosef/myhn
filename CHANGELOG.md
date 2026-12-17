@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.37.1 — 2026-12-17
+
+- In a narrow window and in the two-pane list, the count of new comments sits on the same line as the comment count, for example "847 comments (8 new)".
+
+Deploy target: local pm2 app `hn-reader` on port 9001 (`bun run build`, no restart).
+
 ## 0.37.0 — 2026-12-17
 
 - In the story lists, each sparkline sits in front of its number and ends in a dot, so the line leads into the current points or comment count. The numbers are a shade darker than the words.
