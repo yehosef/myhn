@@ -1,7 +1,8 @@
 // The reader's two own lists, 'later' and 'saved': which stories are on them, shared by every view.
 import { reactive } from 'vue'
 
-export const saved = reactive({ later: new Set(), saved: new Set(), removed: null, version: 0 }) // removed: { kind, ids } for Undo
+// review: saved items whose categories are not accepted yet. removed: { kind, ids } for Undo.
+export const saved = reactive({ later: new Set(), saved: new Set(), review: new Set(), removed: null, version: 0 })
 // version counts changes the server has taken: lists refetch on it, never ahead of the server.
 export const error = reactive({ text: '' })
 let undoTimer = null
@@ -17,6 +18,7 @@ export async function loadSaved() {
   const d = await call('GET')
   saved.later = new Set(d.later)
   saved.saved = new Set(d.saved)
+  saved.review = new Set(d.review)
 }
 
 // Change the screen at once; put it right from the server if the change was refused.
@@ -25,6 +27,7 @@ async function change(apply, method, body) {
   apply()
   try {
     await call(method, body)
+    if (body.kind === 'saved' && method === 'POST') await loadSaved() // a new save usually waits for review
   } catch (e) {
     error.text = e.message
     await loadSaved().catch(() => {})

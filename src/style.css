@@ -220,6 +220,10 @@ a.tag:hover { background: #e6edf3; border-color: #9fb0c0; color: #1f2933; text-d
 .keep-btn.on path { fill: currentColor; }
 .keep-btn.on circle { fill: currentColor; }
 .keep-btn.on circle + path { fill: none; stroke: var(--bg); }
+.keep-btn.review, .keep-btn.review.on { color: #e08a00; background: #fdeccb; }
+.keep-btn.review path, .keep-btn.review.on path { fill: none; }
+.keep-btn.accept:hover { color: #3b7d23; background: #e6f0db; }
+.keep.labels .keep-btn.review { border-color: #e08a00; color: #8a5500; }
 .keep.labels .keep-btn { border: 1px solid #cfd6dd; border-radius: 999px; padding: 2px 10px; color: #4b5560; background: #fff; }
 .keep.labels .keep-btn.on, .keep.labels .keep-btn.done { border-color: var(--accent); color: #a34400; }
 .row-summary { font-size: 12px; line-height: 1.45; margin-top: 3px; max-width: 640px; }
@@ -443,7 +447,9 @@ main:has(> .library) { max-width: 1140px; }
 .lib-tags .tag { overflow: hidden; text-overflow: ellipsis; }
 .lib-tags .n { color: var(--muted); font-variant-numeric: tabular-nums; }
 .more-topics { margin-top: 6px; font-size: 12px; }
-.lib-uncat { margin-top: 12px; }
+.lib-review { margin-top: 12px; }
+.lib-tags .tag.review { background: #fdeccb; border-color: #e8b864; color: #7a4d00; }
+.lib-tags .tag.review.on { background: #e08a00; border-color: #e08a00; color: #fff; }
 .lib-hint { margin-top: 14px; line-height: 1.4; }
 @media (max-width: 760px) {
   .library { grid-template-columns: minmax(0, 1fr); gap: 8px; }

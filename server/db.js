@@ -367,6 +367,23 @@ CREATE TABLE IF NOT EXISTS my_notes (
 );
 `)
 
+// Saved items the reader has reviewed (accepted their categories). Like own tags, this belongs to the item and
+// outlasts unsave and Undo. When the table first appears, items the reader had already tagged count as reviewed.
+if (!(await wall("SELECT 1 FROM duckdb_tables() WHERE table_name = 'reviewed' AND database_name = current_database()")).length) {
+  await run('BEGIN')
+  try {
+    await run(`CREATE TABLE reviewed (
+      user_id INTEGER NOT NULL DEFAULT 1, item_id INTEGER NOT NULL, reviewed_at BIGINT NOT NULL,
+      PRIMARY KEY (user_id, item_id)
+    )`)
+    await run('INSERT INTO reviewed SELECT user_id, item_id, max(added_at) FROM my_tags GROUP BY user_id, item_id')
+    await run('COMMIT')
+  } catch (e) {
+    await run('ROLLBACK').catch(() => {})
+    throw e
+  }
+}
+
 // ---------------------------------------------------------------- checkpoints
 // A checkpoint folds the write-ahead log into the database file, and every write waits while it runs, which
 // can be seconds. Left to itself DuckDB does it inside whichever write passes 16 MB, so it is run from here

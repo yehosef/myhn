@@ -176,7 +176,7 @@ async function savedFeed(user, kind, page, sort, count = 1, tag = null, q = '') 
 }
 
 // GET: the reader's own tags, note and hidden topics on one item, with completions and suggestions.
-// POST: one change ({ addTag | removeTag | hideTag | showTag | note }).
+// POST: one change ({ addTag | removeTag | hideTag | showTag | note | accept: true }).
 async function mineApi(req, server, id) {
   const user = userOf(req)
   if (req.method === 'GET') return json({ ...(await mineOf(user, id)), ...(await topicsOf(user, id)) })
@@ -185,6 +185,7 @@ async function mineApi(req, server, id) {
   const body = await req.json().catch(() => ({}))
   const change = {}
   for (const k of ['addTag', 'removeTag', 'hideTag', 'showTag', 'note']) if (typeof body[k] === 'string') change[k] = body[k]
+  if (body.accept === true) change.accept = true
   if (!Object.keys(change).length) return json({ error: 'nothing to change' }, 400)
   try {
     await editMine(user, id, change)

@@ -1,11 +1,12 @@
 <script setup>
 // The buttons for one story or comment. On a list row: icons for Read later (Done in the Read later list),
-// Save, and in Saved (organize), Tags. On the item itself (labels): Done while it is on Read later, Save,
-// and once saved, Tags. Saving only saves; the tag panel (SavePanel) opens from the Tags button.
+// Save, and in Saved (organize), Categories, with Accept beside it while the item waits for review. On the
+// item itself (labels): Done while it is on Read later, Save, and once saved, Categories. Saving only saves; the tag panel (SavePanel) opens from the Tags button.
 import { saved, toggle, remove, undo } from '../saved.js'
-import { panel, openPanel, closePanel } from '../mine.js'
+import { panel, openPanel, closePanel, accept } from '../mine.js'
 
-const props = defineProps({ id: Number, labels: Boolean, done: Boolean, comment: Boolean, organize: Boolean }) // done: in the Read later list
+// done: in the Read later list. ready: the item has categories to accept in one click.
+const props = defineProps({ id: Number, labels: Boolean, done: Boolean, comment: Boolean, organize: Boolean, ready: Boolean })
 const later = () => (props.done ? remove([props.id], 'later') : toggle(props.id, 'later'))
 async function save() {
   const was = saved.saved.has(props.id)
@@ -57,16 +58,25 @@ const onLater = () => (props.labels ? saved.later.has(props.id) : props.done)
       <span v-if="labels">{{ saved.saved.has(id) ? 'Saved' : 'Save' }}</span>
     </button>
     <button
+      v-if="organize && ready && saved.review.has(id) && panel.id !== id"
+      class="keep-btn accept"
+      title="Accept these categories"
+      aria-label="Accept"
+      @click="accept(id)"
+    >
+      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="m2.5 8.5 3.5 3.5 7.5-8" /></svg>
+    </button>
+    <button
       v-if="saved.saved.has(id) && (labels || organize)"
       class="keep-btn"
-      :class="{ on: panel.id === id }"
+      :class="{ on: panel.id === id, review: saved.review.has(id) }"
       :aria-expanded="panel.id === id"
-      title="Your tags and note"
-      aria-label="Tags and note"
+      :title="saved.review.has(id) ? 'To review: categories and note' : 'Categories and note'"
+      aria-label="Categories and note"
       @click="tags"
     >
       <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M2.5 2.5h5.2l6 6-5.2 5.2-6-6Z" /><circle cx="5.3" cy="5.3" r="0.9" /></svg>
-      <span v-if="labels">Tags</span>
+      <span v-if="labels">Categories</span>
     </button>
     <a v-if="labels && !comment" class="hn-reply story" :href="`https://news.ycombinator.com/item?id=${id}`" target="_blank" rel="noopener"><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M6.5 3 3 6.5 6.5 10M3 6.5h6.5a3.5 3.5 0 0 1 3.5 3.5v2.5" /></svg>Reply on HN</a>
   </span>

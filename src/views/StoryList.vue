@@ -11,7 +11,7 @@ import SaveButtons from '../components/SaveButtons.vue'
 import RowSummary from '../components/RowSummary.vue'
 import { saved, remove, undo, markRead, error as saveError } from '../saved.js'
 import SavePanel from '../components/SavePanel.vue'
-import { panel } from '../mine.js'
+import { panel, openPanel } from '../mine.js'
 import { plural, setTitle, localHref, localLinks } from '../text.js'
 import { sparks, loadSparks } from '../spark.js'
 import { karmas, loadListKarma, shortNumber, karmaTip } from '../karma.js'
@@ -208,6 +208,14 @@ function opened(s) {
   s.seen = true
   markRead(s.id)
 }
+// After one item is accepted from its panel, the next one waiting opens.
+function nextToReview(s) {
+  const list = allStories.value
+  const at = list.findIndex((x) => x.id === s.id)
+  const rest = [...list.slice(at + 1), ...list.slice(0, Math.max(at, 0))]
+  const next = rest.find((x) => x.id !== s.id && saved.review.has(x.id))
+  if (next) openPanel(next.id)
+}
 // The whole row opens the discussion. Links and buttons in it keep their own job.
 const router = useRouter()
 const hasDiscussion = (s) => s.type !== 'job' || !s.url
@@ -325,8 +333,8 @@ onUnmounted(() => {
   <button v-if="waiting && !live.auto" class="changed" @click="load({ silent: true })">Updates available · click to refresh</button>
 
   <div v-if="tag" class="tag-filter">
-    <template v-if="tag === '-'"><span class="tag on">Uncategorized</span></template>
-    <template v-else>{{ own ? 'Tag' : 'Topic' }} <span class="tag on">{{ tag }}</span></template>
+    <template v-if="tag === '-'"><span class="tag on">To review</span></template>
+    <template v-else>{{ feed === 'saved' ? 'Category' : own ? 'Tag' : 'Topic' }} <span class="tag on">{{ tag }}</span></template>
     <RouterLink :to="noTagLink" class="clear" title="Show every story again">✕ clear</RouterLink>
     <span class="muted">{{ total }} {{ feed === 'saved' ? (total === 1 ? 'item' : 'items') : `stor${total === 1 ? 'y' : 'ies'}` }} in this list</span>
   </div>
@@ -356,9 +364,9 @@ onUnmounted(() => {
 
   <p v-if="error && !hasStories" class="error">{{ error }}</p>
   <p v-else-if="loading" class="muted">Loading…</p>
-  <p v-else-if="!hasStories && q" class="muted">Nothing here matches "{{ q }}"<template v-if="tag === '-'"> among uncategorized items</template><template v-else-if="tag"> with the tag "{{ tag }}"</template>. Search looks in titles, sites, authors, comment text, tags, notes and summaries.</p>
-  <p v-else-if="!hasStories && tag === '-'" class="muted">Everything saved has a tag. <RouterLink :to="noTagLink">Show all</RouterLink></p>
-  <p v-else-if="!hasStories && tag && own" class="muted">Nothing in this list has the tag "{{ tag }}". <RouterLink :to="noTagLink">Clear the tag</RouterLink></p>
+  <p v-else-if="!hasStories && q" class="muted">Nothing here matches "{{ q }}"<template v-if="tag === '-'"> among items to review</template><template v-else-if="tag"> in "{{ tag }}"</template>. Search looks in titles, sites, authors, comment text, categories, notes and summaries.</p>
+  <p v-else-if="!hasStories && tag === '-'" class="muted">All reviewed. <RouterLink :to="noTagLink">Show all saved</RouterLink></p>
+  <p v-else-if="!hasStories && tag && own" class="muted">Nothing in this list is in "{{ tag }}". <RouterLink :to="noTagLink">Clear the tag</RouterLink></p>
   <p v-else-if="!hasStories && tag" class="muted">No story in this list has the topic "{{ tag }}". Stories get topics once they reach Top or are saved. <RouterLink :to="noTagLink">Clear the topic</RouterLink></p>
   <p v-else-if="!hasStories && show !== 'all'" class="muted">Nothing new here. <a href="#" @click.prevent="setShow('all')">Show all stories</a></p>
   <p v-else-if="!hasStories && feed === 'later'" class="muted">Nothing to read. Press the clock beside a story to queue it here; its article gets summarized.</p>
@@ -382,7 +390,7 @@ onUnmounted(() => {
             </div>
             <div v-if="s.type === 'comment' && s.text" class="saved-comment" v-html="localLinks(s.text)"></div>
             <div v-if="s.mine?.length || (live.tags && s.tags?.length)" class="tags" :title="s.tagNames?.length ? `About: ${s.tagNames.join(', ')}` : ''">
-              <RouterLink v-for="t in s.mine ?? []" :key="`m-${t}`" :to="mineLink(t)" class="tag mine" :class="{ on: t === tag }" :title="`Your tag. Everything saved with ${t}`">{{ t }}</RouterLink>
+              <RouterLink v-for="t in s.mine ?? []" :key="`m-${t}`" :to="mineLink(t)" class="tag mine" :class="{ on: t === tag }" :title="`Everything saved in ${t}`">{{ t }}</RouterLink>
               <template v-if="live.tags">
                 <RouterLink v-for="t in (s.tags ?? []).filter((x) => !s.mine?.includes(x))" :key="t" :to="tagLink(t)" class="tag" :class="{ unsure: s.tagsUnsure, on: t === tag }" :title="`Only ${feed === 'saved' ? 'items' : 'stories'} about ${t} in ${FEEDS[feed].title}`">{{ t }}</RouterLink>
               </template>
@@ -411,8 +419,8 @@ onUnmounted(() => {
               <RouterLink class="n" :to="`/item/${s.id}`" @click="opened(s)"><span class="num">{{ s.descendants ? s.descendants.toLocaleString() : '' }}</span> {{ !s.descendants ? 'discuss' : s.descendants === 1 ? 'comment' : 'comments' }}<span v-if="s.newComments" class="new-count"> ({{ s.newComments }} new)</span></RouterLink>
             </span>
           </div>
-          <SaveButtons :id="s.id" :done="feed === 'later'" :comment="s.type === 'comment'" :organize="feed === 'saved'" />
-          <SavePanel v-if="feed === 'saved' && panel.id === s.id" :item="s" />
+          <SaveButtons :id="s.id" :done="feed === 'later'" :comment="s.type === 'comment'" :organize="feed === 'saved'" :ready="!!(s.tags?.length || s.mine?.length)" />
+          <SavePanel v-if="feed === 'saved' && panel.id === s.id" :item="s" @accepted="nextToReview(s)" />
         </li>
       </TransitionGroup>
     </section>

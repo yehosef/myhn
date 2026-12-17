@@ -1,5 +1,6 @@
 // The reader's own tags, notes and hidden topics on saved items, and which item's tag panel is open.
 import { reactive } from 'vue'
+import { saved, error } from './saved.js'
 
 // id: the item whose tag panel is open, one at a time. closed counts closings: Saved refetches on it,
 // since its tag column and filter depend on the tags just edited.
@@ -26,6 +27,25 @@ async function call(id, body) {
 export const getMine = (id) => call(id)
 // change: one of { addTag | removeTag | hideTag | showTag | note }
 export const editMine = (id, change) => call(id, change)
+
+const accepting = new Set()
+/** The categories showing on a saved item become the reader's own, and it leaves To review. */
+export async function accept(id) {
+  if (accepting.has(id)) return false
+  accepting.add(id)
+  error.text = ''
+  try {
+    await call(id, { accept: true })
+    saved.review.delete(id)
+    saved.version++
+    return true
+  } catch (e) {
+    error.text = e.message
+    return false
+  } finally {
+    accepting.delete(id)
+  }
+}
 
 /** Same rule as the server: "Machine Learning!" -> "machine-learning". */
 export const cleanTag = (t) =>

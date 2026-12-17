@@ -8,8 +8,17 @@ import { getItemNow } from './sync.js'
 export const KINDS = ['later', 'saved']
 
 export async function savedIds(user) {
-  const out = { later: [], saved: [] }
-  for (const r of await all('SELECT item_id, kind FROM saved WHERE user_id = $user AND removed_at IS NULL ORDER BY added_at DESC', { user })) out[r.kind]?.push(r.item_id)
+  const out = { later: [], saved: [], review: [] } // review: saved, categories not accepted yet
+  const rows = await all(
+    `SELECT s.item_id, s.kind, r.item_id IS NULL AS unreviewed
+     FROM saved s LEFT JOIN reviewed r ON r.user_id = s.user_id AND r.item_id = s.item_id
+     WHERE s.user_id = $user AND s.removed_at IS NULL ORDER BY s.added_at DESC`,
+    { user },
+  )
+  for (const r of rows) {
+    out[r.kind]?.push(r.item_id)
+    if (r.kind === 'saved' && r.unreviewed) out.review.push(r.item_id)
+  }
   return out
 }
 
@@ -74,9 +83,9 @@ const HOST = String.raw`regexp_extract(lower(coalesce(b.url, '')), '^[a-z][a-z0-
 
 /**
  * One page of a person's Read later or Saved list. q: words that must all appear in the title, site, author,
- * text, tags, names, own tags, note or summary. tag: an own tag or topic, or '-' for items with no own tag.
- * Returns the ids on the page, the length of the filtered list, and the own tags and topics of the searched
- * list with their counts (facets, for the tag column).
+ * text, tags, names, own tags, note or summary. tag: an own tag or topic, or '-' for items not reviewed yet.
+ * Returns the ids on the page, the length of the filtered list, and for the searched list the own tags with
+ * their counts and how many items wait for review (facets, for the side column).
  */
 export async function savedPage(user, kind, { sort, tag, q, offset, limit }) {
   const words = q.toLowerCase().split(/\s+/).filter(Boolean)
@@ -101,7 +110,7 @@ export async function savedPage(user, kind, { sort, tag, q, offset, limit }) {
   const tagged = !tag
     ? 'true'
     : tag === '-'
-      ? 'id NOT IN (SELECT item_id FROM mine)'
+      ? 'id NOT IN (SELECT item_id FROM reviewed WHERE user_id = $user)'
       : "id IN (SELECT item_id FROM mine WHERE tag = $tag UNION ALL SELECT item_id FROM vis WHERE kind = 'topic' AND tag = $tag)"
   const rows = await all(
     `WITH base AS MATERIALIZED (
@@ -123,9 +132,7 @@ export async function savedPage(user, kind, { sort, tag, q, offset, limit }) {
      kept AS MATERIALIZED (SELECT * FROM found WHERE ${tagged})
      SELECT 'mine' AS what, tag, count(*) AS n, NULL AS id FROM mine WHERE item_id IN (SELECT id FROM found) GROUP BY tag
      UNION ALL
-     SELECT 'topic', tag, count(DISTINCT item_id), NULL FROM vis WHERE kind = 'topic' AND item_id IN (SELECT id FROM found) GROUP BY tag
-     UNION ALL
-     SELECT 'uncategorized', NULL, count(*), NULL FROM found WHERE id NOT IN (SELECT item_id FROM mine)
+     SELECT 'review', NULL, count(*), NULL FROM found WHERE id NOT IN (SELECT item_id FROM reviewed WHERE user_id = $user)
      UNION ALL
      SELECT 'total', NULL, count(*), NULL FROM kept
      UNION ALL
@@ -142,7 +149,7 @@ export async function savedPage(user, kind, { sort, tag, q, offset, limit }) {
   return {
     ids: rows.filter((r) => r.what === 'page').sort((a, b) => a.n - b.n).map((r) => r.id),
     total: one('total'),
-    facets: { mine: facet('mine'), topics: facet('topic'), uncategorized: one('uncategorized') },
+    facets: { mine: facet('mine'), review: one('review') },
   }
 }
 
@@ -212,8 +219,20 @@ export async function addMine(items, user) {
 }
 
 /** One change to an item's own tags, hidden topics or note. Throws a message for the reader. */
-export async function editMine(user, id, { addTag, removeTag, hideTag, showTag, note }) {
+export async function editMine(user, id, { addTag, removeTag, hideTag, showTag, note, accept }) {
   const ts = Date.now()
+  if (accept) {
+    // The topics showing on the item become the reader's categories. The review mark goes last, so a failure
+    // part of the way leaves the item waiting.
+    await run(
+      `INSERT OR IGNORE INTO my_tags
+       SELECT $user, t.item_id, t.tag, $ts FROM tags t JOIN tagged g ON g.item_id = t.item_id
+       WHERE t.item_id = $id AND t.kind = 'topic'
+         AND NOT EXISTS (SELECT 1 FROM hidden_tags h WHERE h.user_id = $user AND h.item_id = t.item_id AND h.tag = t.tag)`,
+      { user, id, ts },
+    )
+    await run('INSERT OR IGNORE INTO reviewed VALUES ($user, $id, $ts)', { user, id, ts })
+  }
   if (addTag !== undefined) {
     const tag = cleanTag(addTag)
     if (!tag) throw new Error('A tag needs a letter or digit')
@@ -221,7 +240,12 @@ export async function editMine(user, id, { addTag, removeTag, hideTag, showTag, 
     // Keeping a topic as your own tag: it is no longer hidden.
     await run(`DELETE FROM hidden_tags WHERE user_id = $user AND item_id = $id AND tag = $tag`, { user, id, tag })
   }
-  if (removeTag !== undefined) await run(`DELETE FROM my_tags WHERE user_id = $user AND item_id = $id AND tag = $tag`, { user, id, tag: String(removeTag) })
+  if (removeTag !== undefined) {
+    const p = { user, id, tag: String(removeTag) }
+    await run(`DELETE FROM my_tags WHERE user_id = $user AND item_id = $id AND tag = $tag`, p)
+    // A removed category that is also a topic would otherwise come back as a suggestion.
+    await run(`INSERT OR IGNORE INTO hidden_tags SELECT $user, item_id, tag FROM tags WHERE item_id = $id AND tag = $tag AND kind = 'topic'`, p)
+  }
   if (hideTag !== undefined) {
     const tag = String(hideTag).slice(0, 60)
     await run(`INSERT OR IGNORE INTO hidden_tags VALUES ($user, $id, $tag)`, { user, id, tag })

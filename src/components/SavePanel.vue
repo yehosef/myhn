@@ -1,12 +1,16 @@
 <script setup>
-// Opens under an item right after it is saved, or from its tag button: the reader's own tags (with
-// completion and suggestions), the automatic topics (keep one as an own tag, or hide it), and a note.
-// Changes are stored at once and copied onto the item object, so the row behind updates with them.
+// Opens under a saved item from its tag button. While the item waits for review, its categories are the
+// automatic topics plus any added here: × drops one, and Accept makes the rest the reader's own. Afterwards
+// it edits those categories. Changes are stored at once and copied onto the item object, so the row behind
+// updates with them.
 import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
-import { getMine, editMine, closePanel, cleanTag } from '../mine.js'
+import { getMine, editMine, closePanel, cleanTag, accept } from '../mine.js'
+import { saved } from '../saved.js'
 import { live } from '../live.js'
 
 const props = defineProps({ item: Object })
+const emit = defineEmits(['accepted'])
+const reviewing = computed(() => saved.review.has(props.item.id))
 const data = ref(null)
 const error = ref('')
 const input = ref('')
@@ -60,6 +64,7 @@ async function add(tag = input.value) {
 function onKey(e) {
   if (e.key === 'Enter' || e.key === ',') {
     e.preventDefault()
+    if (e.key === 'Enter' && !input.value.trim() && reviewing.value) return void (e.repeat || approve())
     add()
   } else if (e.key === 'Tab' && completions.value.length) {
     e.preventDefault()
@@ -74,6 +79,21 @@ async function done() {
   if (input.value.trim()) await add()
   await saveNote()
   closePanel()
+}
+let busy = false
+async function approve() {
+  if (busy || !data.value) return
+  busy = true
+  try {
+    if (input.value.trim()) await add()
+    if (error.value) return
+    await saveNote()
+    if (!(await accept(props.item.id))) return void (error.value = 'That did not save. Try again.')
+    closePanel()
+    emit('accepted')
+  } finally {
+    busy = false
+  }
 }
 const onEsc = (e) => e.key === 'Escape' && done()
 
@@ -94,15 +114,20 @@ const finding = computed(() => data.value && !data.value.tagged && live.status?.
 <template>
   <div class="save-panel" @click.stop>
     <div class="sp-row">
-      <span class="sp-label">Your tags</span>
+      <span class="sp-label">Categories</span>
       <span class="sp-tags">
-        <span v-for="t in data?.mine ?? []" :key="t" class="tag mine">{{ t }}<button class="x" :title="`Remove the tag ${t}`" @click="change({ removeTag: t })">×</button></span>
+        <span v-for="t in data?.mine ?? []" :key="t" class="tag mine">{{ t }}<button class="x" :title="`Remove ${t}`" @click="change({ removeTag: t })">×</button></span>
+        <template v-if="reviewing">
+          <span v-for="t in topics" :key="`t-${t}`" class="tag mine">{{ t }}<button class="x" :title="`Remove ${t}`" @click="change({ hideTag: t })">×</button></span>
+          <span v-for="t in data?.hidden ?? []" :key="`h-${t}`" class="tag hidden-tag" :title="`Removed. Click to put ${t} back`"><button class="keep-topic" @click="change({ showTag: t })">{{ t }}</button></span>
+          <span v-if="finding" class="muted">Finding categories…</span>
+        </template>
         <input
           ref="field"
           v-model="input"
           class="sp-input"
-          :placeholder="data?.mine.length ? 'add another' : 'add a tag, Enter to add, Tab completes'"
-          aria-label="Add a tag"
+          placeholder="add a category"
+          aria-label="Add a category"
           maxlength="60"
           @keydown="onKey"
         />
@@ -117,14 +142,14 @@ const finding = computed(() => data.value && !data.value.tagged && live.status?.
     <div v-else-if="data?.suggest.length" class="sp-row sp-sub">
       <span class="sp-label">Suggested</span>
       <span class="sp-tags">
-        <button v-for="t in data.suggest" :key="t" class="tag add" title="One of your tags on items with the same topics" @click="add(t)">+ {{ t }}</button>
+        <button v-for="t in data.suggest" :key="t" class="tag add" title="One of your categories on similar items" @click="add(t)">+ {{ t }}</button>
       </span>
     </div>
-    <div class="sp-row">
-      <span class="sp-label">Topics</span>
+    <div v-if="!reviewing && (topics.length || finding || data?.hidden.length)" class="sp-row">
+      <span class="sp-label">More</span>
       <span class="sp-tags">
         <span v-for="t in topics" :key="t" class="tag auto">
-          <button class="keep-topic" :title="`Keep ${t} as your own tag`" @click="add(t)">{{ t }}</button><button class="x" :title="`Hide ${t} on this item`" @click="change({ hideTag: t })">×</button>
+          <button class="keep-topic" :title="`Add ${t} to the categories`" @click="add(t)">{{ t }}</button><button class="x" :title="`Hide ${t} on this item`" @click="change({ hideTag: t })">×</button>
         </span>
         <span v-if="finding" class="muted">Finding topics…</span>
         <span v-else-if="data && !topics.length && !data.tagged" class="muted">No topics yet<template v-if="!live.status?.tagging?.on"> (tagging is off)</template></span>
@@ -137,8 +162,11 @@ const finding = computed(() => data.value && !data.value.tagged && live.status?.
     </div>
     <div class="sp-foot">
       <span v-if="error" class="error">{{ error }}</span>
-      <span class="muted">Click a topic to keep it as your tag · × hides it</span>
-      <button class="sp-done" @click="done">Done</button>
+      <template v-if="reviewing">
+        <span class="muted">× removes one · Enter accepts</span>
+        <button class="sp-done" aria-label="Accept" @click="approve">Accept</button>
+      </template>
+      <button v-else class="sp-done" @click="done">Done</button>
     </div>
   </div>
 </template>

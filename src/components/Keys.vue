@@ -70,6 +70,17 @@ function save() {
   press(el ?? document.querySelector('main .item > .keep'), '[aria-label="Save"]')
 }
 
+// Done in Read later; in Saved, accept the categories and move on to the next row.
+function done() {
+  const row = current()
+  if (press(row, '[aria-label="Done"]')) return
+  if (row?.matches('li.story') && press(row, '[aria-label="Accept"]')) {
+    const list = rows()
+    return select(list[list.indexOf(row) + 1] ?? null)
+  }
+  press(document.querySelector('main .item > .keep'), '[aria-label="Done"]')
+}
+
 const ACTIONS = {
   j: () => move(1),
   k: () => move(-1),
@@ -78,7 +89,7 @@ const ACTIONS = {
   v: article,
   s: save,
   l: () => press(current(), '[aria-label="Read later"]'),
-  e: () => press(current(), '[aria-label="Done"]') || press(document.querySelector('main .item > .keep'), '[aria-label="Done"]'),
+  e: done,
   r: () => press(current()?.matches('.self') ? current() : document.querySelector('main .item > .keep'), 'a.act, a.hn-reply'),
   c: () => current()?.matches('.self') && press(current(), '.toggle'),
   u: () => route.path.startsWith('/item/') && router.back(),
@@ -123,7 +134,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKey))
 
 const GROUPS = [
   ['Move', [['j / k', 'Next / previous story or comment'], ['o or Enter', 'Open the discussion'], ['v', 'Open the article'], ['u', 'Back to the list'], ['Esc', 'Clear the selection']]],
-  ['Do', [['s', 'Save / unsave'], ['l', 'Read later'], ['e', 'Done (in Read later)'], ['r', 'Reply on HN'], ['c', 'Collapse / expand the comment']]],
+  ['Do', [['s', 'Save / unsave'], ['l', 'Read later'], ['e', 'Done in Read later, Accept in Saved'], ['r', 'Reply on HN'], ['c', 'Collapse / expand the comment']]],
   ['Go', [['g t', 'Top'], ['g n', 'New'], ['g b', 'Best'], ['g a', 'Ask'], ['g l', 'Read later'], ['g s', 'Saved'], ['g r', 'Replies'], ['/', 'Search Saved'], ['?', 'This list']]],
 ]
 </script>

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.38.0 — 2026-12-17
+
+- Saved has a To review list. Everything you save waits there with the categories suggested for it, and its tag button is amber. Press the check to accept the categories as they are, or open the tag button to remove or add some and press Accept (or Enter); the next item opens by itself. On the keyboard, e accepts.
+- Accepted categories are yours: they are listed in the side column of Saved and can be edited any time. The separate Topics list there is gone, and Uncategorized is replaced by To review.
+- Items you had already tagged yourself start out reviewed.
+- Data change: adds a `reviewed` table. 0.37 still runs on the same data.
+
+Deploy target: local pm2 app `hn-reader` on port 9001 (`bun run build` and `pm2 restart hn-reader`).
+
 ## 0.37.1 — 2026-12-17
 
 - In a narrow window and in the two-pane list, the count of new comments sits on the same line as the comment count, for example "847 comments (8 new)".
