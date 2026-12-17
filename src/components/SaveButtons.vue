@@ -1,6 +1,6 @@
 <script setup>
-// The buttons for one story or comment. On a list row: icons for Read later (Done in the Read later list),
-// Save, and in Saved (organize), Categories, with Accept beside it while the item waits for review. On the
+// The buttons for one story or comment. On a list row: icons for Read later (Done in the Read later list,
+// nothing in Saved), Save, and in Saved (organize), Categories, with Accept beside it while the item waits for review. On the
 // item itself (labels): Done while it is on Read later, Save, and once saved, Categories. Saving only saves; the tag panel (SavePanel) opens from the Tags button.
 import { saved, toggle, remove, undo } from '../saved.js'
 import { panel, openPanel, closePanel, accept } from '../mine.js'
@@ -36,7 +36,7 @@ const onLater = () => (props.labels ? saved.later.has(props.id) : props.done)
       @click="undo"
     >Undo Done</button>
     <button
-      v-else-if="!labels && !comment"
+      v-else-if="!labels && !comment && !organize"
       class="keep-btn"
       :class="{ on: saved.later.has(id) }"
       :aria-pressed="saved.later.has(id)"

@@ -392,7 +392,7 @@ onUnmounted(() => {
             <div v-if="s.mine?.length || (live.tags && s.tags?.length)" class="tags" :title="s.tagNames?.length ? `About: ${s.tagNames.join(', ')}` : ''">
               <RouterLink v-for="t in s.mine ?? []" :key="`m-${t}`" :to="mineLink(t)" class="tag mine" :class="{ on: t === tag }" :title="`Everything saved in ${t}`">{{ t }}</RouterLink>
               <template v-if="live.tags">
-                <RouterLink v-for="t in (s.tags ?? []).filter((x) => !s.mine?.includes(x))" :key="t" :to="tagLink(t)" class="tag" :class="{ unsure: s.tagsUnsure, on: t === tag }" :title="`Only ${feed === 'saved' ? 'items' : 'stories'} about ${t} in ${FEEDS[feed].title}`">{{ t }}</RouterLink>
+                <RouterLink v-for="t in (s.tags ?? []).filter((x) => !s.mine?.includes(x))" :key="t" :to="tagLink(t)" class="tag" :class="{ mine: feed === 'saved', unsure: feed !== 'saved' && s.tagsUnsure, on: t === tag }" :title="`Only ${feed === 'saved' ? 'items' : 'stories'} about ${t} in ${FEEDS[feed].title}`">{{ t }}</RouterLink>
               </template>
             </div>
             <p v-if="s.note" class="row-note" :title="s.note">{{ s.note }}</p>

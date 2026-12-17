@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.39.2 — 2026-12-17
+
+- Saved no longer shows a Read later button on its rows.
+- Every tag on a Saved row is the same orange, whether you added it or it was suggested.
+
+Deploy target: local pm2 app `hn-reader` on port 9001 (`bun run build`, no restart).
+
 ## 0.39.1 — 2026-12-17
 
 - With "Only new comments" on, pressing [+] on a collapsed comment opens that comment alone: its replies appear collapsed, each with its own [+]. It used to open the whole branch under it.
