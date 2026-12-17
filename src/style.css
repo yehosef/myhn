@@ -61,8 +61,9 @@ main { max-width: 900px; margin: 0 auto; padding: 12px 16px 48px; }
 /* points and comments in a column of their own, so numbers and sparklines line up down the page */
 .story .stats { flex: none; display: flex; flex-direction: column; justify-content: center; gap: 1px; margin-left: auto; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .stat { display: flex; align-items: center; }
-.stat .n { width: 9.6em; text-align: right; }
-.stat .line { width: 47px; display: flex; }
+.stat .n { width: 8.6em; white-space: nowrap; }
+.stat .num { display: inline-block; min-width: 2.3em; text-align: right; color: color-mix(in srgb, currentColor 55%, #000); }
+.stat .line { width: 49px; display: flex; justify-content: flex-end; }
 .story .keep { margin-left: 0; }
 .story:not(:has(.stats)) .keep { margin-left: auto; }
 
@@ -247,6 +248,7 @@ a.tag:hover { background: #e6edf3; border-color: #9fb0c0; color: #1f2933; text-d
 .pane-list .story .keep { order: 1; margin-left: 0; }
 .pane-list .story .stats { order: 2; flex: 1 0 100%; flex-direction: row; justify-content: flex-start; gap: 10px; }
 .pane-list .stat .n { width: auto; }
+.pane-list .stat .num { min-width: 0; }
 .pane-list .stat .line { width: auto; }
 .pane-list .story.selected { background: #fff; border-left-color: var(--accent); }
 .pane-list .story .title { font-size: 14px !important; line-height: 1.25; }
@@ -341,6 +343,7 @@ main:not(.two-pane) > .listbar:first-child, main.two-pane > .listbar:first-child
   .story .body { flex: 1 1 0; }
   .story .stats { order: 2; flex: 1 0 100%; flex-direction: row; justify-content: flex-start; gap: 10px; margin: 0; padding-left: calc(2.4em + 8px); }
   .stat .n { width: auto; }
+  .stat .num { min-width: 0; }
   .stat .line { width: auto; }
 }
 
@@ -353,10 +356,12 @@ main:not(.two-pane) > .listbar:first-child, main.two-pane > .listbar:first-child
 .text.clamp { max-height: 2.9em; overflow: hidden; cursor: pointer; -webkit-mask-image: linear-gradient(#000 55%, transparent); mask-image: linear-gradient(#000 55%, transparent); }
 
 /* sparklines in list rows: same colors as the history chart */
-.spark { display: inline-block; vertical-align: -2px; margin: 0 2px 0 5px; overflow: visible; }
+.spark { display: inline-block; vertical-align: -2px; margin: 0 5px 0 2px; overflow: visible; }
 .spark path { fill: none; stroke-width: 1.2; stroke-linejoin: round; stroke-linecap: round; }
 .spark.points path { stroke: var(--accent); }
 .spark.comments path { stroke: #319795; }
+.spark.points circle { fill: var(--accent); }
+.spark.comments circle { fill: #319795; }
 
 /* member names: karma and hover card */
 .who { position: relative; display: inline-block; }

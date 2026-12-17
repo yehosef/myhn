@@ -403,12 +403,12 @@ onUnmounted(() => {
           </div>
           <div v-if="s.type !== 'job' && s.type !== 'comment'" class="stats">
             <span class="stat">
-              <span class="n">{{ plural(s.score, 'point') }}</span>
               <span v-if="live.sparklines" class="line"><Sparkline :data="sparks[s.id]?.score" :current="s.score" kind="points" /></span>
+              <span class="n"><span class="num">{{ (s.score ?? 0).toLocaleString() }}</span> {{ s.score === 1 ? 'point' : 'points' }}</span>
             </span>
             <span class="stat">
-              <RouterLink class="n" :to="`/item/${s.id}`" @click="opened(s)">{{ s.descendants ? plural(s.descendants, 'comment') : 'discuss' }}<span v-if="s.newComments" class="new-count"> ({{ s.newComments }} new)</span></RouterLink>
               <span v-if="live.sparklines" class="line"><Sparkline v-if="s.descendants" :data="sparks[s.id]?.comments" :current="s.descendants" kind="comments" /></span>
+              <RouterLink class="n" :to="`/item/${s.id}`" @click="opened(s)"><span class="num">{{ s.descendants ? s.descendants.toLocaleString() : '' }}</span> {{ !s.descendants ? 'discuss' : s.descendants === 1 ? 'comment' : 'comments' }}<span v-if="s.newComments" class="new-count"> ({{ s.newComments }} new)</span></RouterLink>
             </span>
           </div>
           <SaveButtons :id="s.id" :done="feed === 'later'" :comment="s.type === 'comment'" :organize="feed === 'saved'" />

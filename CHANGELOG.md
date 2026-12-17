@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.37.0 — 2026-12-17
+
+- In the story lists, each sparkline sits in front of its number and ends in a dot, so the line leads into the current points or comment count. The numbers are a shade darker than the words.
+
+Deploy target: local pm2 app `hn-reader` on port 9001 (`bun run build`, no restart).
+
 ## 0.36.0 — 2026-12-17
 
 - Top opens in about 16 ms instead of 95, Saved in 16 instead of 87 and Read later in 35 instead of 111, and lists no longer fail with "Out of Memory" when several load at once. They stay fast with several times today's comments, a year of history or a very large Saved list.
