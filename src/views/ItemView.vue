@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed, provide, onUnmounted, watch } from 'vue'
-import { fetchItem, fetchKarma, recordOpen, domain, timeAgo } from '../api.js'
+import { fetchItem, fetchKarma, recordOpen, domain } from '../api.js'
+import Age from '../components/Age.vue'
 import { live, onBatch, setOnlyNew } from '../live.js'
 import CommentList from '../components/CommentList.vue'
 import { countNew } from '../tree.js'
@@ -134,7 +135,7 @@ onUnmounted(() => {
     <div class="meta">
       <template v-if="item.score != null">{{ plural(item.score, 'point') }} by </template>
       <UserName v-if="item.by" :name="item.by" />
-      {{ timeAgo(item.time) }}
+      <Age :time="item.time" />
       <template v-if="item.descendants != null">| {{ plural(item.descendants, 'comment') }}<span v-if="newCount" class="new-count"> ({{ newCount }} new)</span></template>
       <span v-if="karma?.discussion != null" :title="karmaTip(karma)">
         | discussion karma {{ karma.known < karma.commenters ? '~' : '' }}{{ karma.discussion.toLocaleString() }}

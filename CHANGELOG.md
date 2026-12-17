@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.29.0 — 2026-12-17
+- The age of a story or comment is tinted: green under 3 hours, amber under 12 hours, blue under 2 days, gray after that.
+  Deploy target: local pm2 app `hn-reader` on port 9001 (`bun run build`, no restart).
+
 ## 0.28.1 — 2026-12-17
 - Read story titles and read comments are a little darker, so they are easier to read.
   Deploy target: local pm2 app `hn-reader` on port 9001 (`bun run build`, no restart).

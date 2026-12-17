@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed, watch, nextTick, onMounted, onUnmounted, onActivated, onDeactivated } from 'vue'
-import { fetchFeed, FEEDS, PAGE_SIZE, SORTS, SHOWS, SHOW_TIPS, defaultSort, sortsFor, sortLink, domain, timeAgo } from '../api.js'
+import { fetchFeed, FEEDS, PAGE_SIZE, SORTS, SHOWS, SHOW_TIPS, defaultSort, sortsFor, sortLink, domain } from '../api.js'
+import Age from '../components/Age.vue'
 import { live, onBatch, onFeed, setShow } from '../live.js'
 import { titleSize } from '../size.js'
 import { trendColor } from '../trend.js'
@@ -366,7 +367,7 @@ onUnmounted(() => {
             </div>
             <div class="meta">
               <template v-if="s.type !== 'job'">by <UserName :name="s.by" /></template>
-              {{ timeAgo(s.time) }}
+              <Age :time="s.time" />
               <span v-if="live.listKarma && s.descendants && karmas[s.id]?.discussion != null" class="karma" :title="karmaTip(karmas[s.id])">
                 · {{ karmas[s.id].known < karmas[s.id].commenters ? '~' : '' }}{{ shortNumber(karmas[s.id].discussion) }} discussion karma
               </span>

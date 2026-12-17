@@ -1,6 +1,7 @@
 <script setup>
 import { ref, inject, computed, watch, nextTick } from 'vue'
-import { timeAgo, gapSeconds } from '../api.js'
+import { gapSeconds } from '../api.js'
+import Age from './Age.vue'
 import { countAll, countNew, isNew } from '../tree.js'
 import CommentList from './CommentList.vue'
 import UserName from './UserName.vue'
@@ -60,7 +61,7 @@ const after = computed(() => {
         <button class="toggle" :aria-expanded="!collapsed" :aria-label="toggleLabel" @click="collapsed = !collapsed">[{{ collapsed ? '+' : '–' }}]</button>
         <UserName v-if="node.by" :name="node.by" />
         <span v-else>{{ node.dead ? '[flagged]' : '[deleted]' }}</span>
-        {{ timeAgo(node.time) }}
+        <Age :time="node.time" />
         <span v-if="after" class="after" :title="after.title">· {{ after.text }} after</span>
         <a v-if="node.by" class="reply" :href="`https://news.ycombinator.com/reply?id=${node.id}`" target="_blank" rel="noopener">reply on HN</a>
         <span v-if="collapsed && node.children.length" class="muted">({{ countAll(node) }} hidden<span v-if="countNew(node, mark)" class="new-count">, {{ countNew(node, mark) }} new</span>)</span>

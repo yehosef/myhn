@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed, watch } from 'vue'
 import { fetchUser, timeAgo, SORTS } from '../api.js'
+import Age from '../components/Age.vue'
 import { live } from '../live.js'
 import { noteMarks } from '../marks.js'
 import { useRouter } from 'vue-router'
@@ -45,7 +46,7 @@ watch(
     <ul class="recent">
       <li v-for="s in stories" :key="s.id" :class="{ seen: s.seen, unseen: live.seenAt && !s.seen, 'has-new': s.seen && s.newComments }">
         <RouterLink :to="`/item/${s.id}`">{{ s.title }}</RouterLink>
-        <span class="muted"> · {{ plural(s.score, 'point') }} · {{ plural(s.descendants ?? 0, 'comment') }}<span v-if="s.newComments" class="new-count"> ({{ s.newComments }} new)</span> · {{ timeAgo(s.time) }}</span>
+        <span class="muted"> · {{ plural(s.score, 'point') }} · {{ plural(s.descendants ?? 0, 'comment') }}<span v-if="s.newComments" class="new-count"> ({{ s.newComments }} new)</span> · <Age :time="s.time" /></span>
       </li>
     </ul>
     <p><a :href="`https://news.ycombinator.com/user?id=${user.id}`" target="_blank" rel="noopener">View on news.ycombinator.com</a></p>
