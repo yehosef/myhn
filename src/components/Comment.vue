@@ -5,7 +5,7 @@ import { countAll, countNew, isNew } from '../tree.js'
 import CommentList from './CommentList.vue'
 import UserName from './UserName.vue'
 import { useRouter } from 'vue-router'
-import { textLink, plural } from '../text.js'
+import { textLink, localLinks, plural } from '../text.js'
 
 // parent: the story or comment this one replies to, for the time between the two.
 // all: opened by hand in the "only new" view, so show it and everything under it in full.
@@ -67,7 +67,7 @@ const after = computed(() => {
       </div>
       <template v-if="!collapsed">
         <template v-if="node.text">
-          <div ref="textEl" class="text" :class="{ clamp: clamped }" :title="clamped ? 'Click to read it all' : null" @click="onText" v-html="node.text"></div>
+          <div ref="textEl" class="text" :class="{ clamp: clamped }" :title="clamped ? 'Click to read it all' : null" @click="onText" v-html="localLinks(node.text)"></div>
           <button v-if="clamped" class="more" @click="expanded = true">show all</button>
         </template>
         <p v-else class="muted">{{ node.dead ? '[flagged]' : '[deleted]' }}</p>

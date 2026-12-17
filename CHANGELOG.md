@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.27.4 — 2026-12-17
+- A link to a Hacker News story, comment, member or list opens in the reader, also with cmd-click.
+  The link text is unchanged.
+  Deploy target: local pm2 app `hn-reader` on port 9001 (`bun run build`, no restart).
+
 ## 0.27.3 — 2026-12-17
 - The browser tab shows an orange HN icon.
   Deploy target: local pm2 app `hn-reader` on port 9001 (`bun run build`, no restart).

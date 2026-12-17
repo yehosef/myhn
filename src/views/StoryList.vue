@@ -9,7 +9,7 @@ import UserName from '../components/UserName.vue'
 import SaveButtons from '../components/SaveButtons.vue'
 import RowSummary from '../components/RowSummary.vue'
 import { saved, remove, undo, markRead, error as saveError } from '../saved.js'
-import { plural, setTitle } from '../text.js'
+import { plural, setTitle, localHref } from '../text.js'
 import { sparks, loadSparks } from '../spark.js'
 import { karmas, loadListKarma, shortNumber, karmaTip } from '../karma.js'
 import { noteMarks } from '../marks.js'
@@ -357,8 +357,8 @@ onUnmounted(() => {
           <span v-if="!own" class="rank" :title="rankTitle(s)">{{ s.rank }}.</span>
           <div class="body">
             <div class="title" :style="titleStyle(s)">
-              <a v-if="s.url" :href="s.url" target="_blank" rel="noopener" @click="opened(s)" @auxclick="opened(s)">{{ s.title }}</a>
-              <RouterLink v-else :to="`/item/${s.id}`" @click="opened(s)">{{ s.title ?? '[deleted]' }}</RouterLink>
+              <a v-if="s.url && !localHref(s.url)" :href="s.url" target="_blank" rel="noopener" @click="opened(s)" @auxclick="opened(s)">{{ s.title }}</a>
+              <RouterLink v-else :to="localHref(s.url ?? '') ?? `/item/${s.id}`" @click="opened(s)">{{ s.title ?? '[deleted]' }}</RouterLink>
               <span v-if="domain(s.url)" class="domain">({{ domain(s.url) }})</span>
             </div>
             <div v-if="live.tags && s.tags?.length" class="tags" :title="s.tagNames?.length ? `About: ${s.tagNames.join(', ')}` : ''">

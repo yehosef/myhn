@@ -10,7 +10,7 @@ import Summary from '../components/Summary.vue'
 import SaveButtons from '../components/SaveButtons.vue'
 import UserName from '../components/UserName.vue'
 import { useRouter } from 'vue-router'
-import { plural, setTitle, textLink } from '../text.js'
+import { plural, setTitle, textLink, localLinks, localHref } from '../text.js'
 import { karmaTip } from '../karma.js'
 
 const props = defineProps({ id: String })
@@ -122,7 +122,8 @@ onUnmounted(() => {
   <article v-else class="item">
     <button v-if="waiting && !live.auto" class="changed" @click="load({ highlight: true })">New activity · click to refresh</button>
     <h1>
-      <a v-if="item.url" :href="item.url" target="_blank" rel="noopener">{{ item.title }}</a>
+      <RouterLink v-if="item.url && localHref(item.url)" :to="localHref(item.url)">{{ item.title }}</RouterLink>
+      <a v-else-if="item.url" :href="item.url" target="_blank" rel="noopener">{{ item.title }}</a>
       <span v-else>{{ item.title ?? (item.type === 'comment' ? 'Comment' : '') }}</span>
       <span v-if="domain(item.url)" class="domain">({{ domain(item.url) }})</span>
     </h1>
@@ -143,7 +144,7 @@ onUnmounted(() => {
       <template v-if="item.parent">| <RouterLink :to="`/item/${item.parent}`">parent</RouterLink></template>
     </div>
     <Summary v-if="item.url" :id="item.id" />
-    <div v-if="item.text" class="text" @click="textLink($event, router)" v-html="item.text"></div>
+    <div v-if="item.text" class="text" @click="textLink($event, router)" v-html="localLinks(item.text)"></div>
 
     <HistoryChart v-if="item.type === 'story' || item.type === 'poll'" :id="item.id" :refresh="refresh" />
 

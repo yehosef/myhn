@@ -4,7 +4,7 @@ import { fetchUser, timeAgo, SORTS } from '../api.js'
 import { live } from '../live.js'
 import { noteMarks } from '../marks.js'
 import { useRouter } from 'vue-router'
-import { plural, setTitle, textLink } from '../text.js'
+import { plural, setTitle, textLink, localLinks } from '../text.js'
 
 const props = defineProps({ id: String })
 const router = useRouter()
@@ -36,7 +36,7 @@ watch(
   <section v-else class="user">
     <h1>{{ user.id }}</h1>
     <p class="meta">created {{ timeAgo(user.created) }} · {{ (user.karma ?? 0).toLocaleString() }} karma · {{ plural(user.submittedCount, 'submission') }}</p>
-    <div v-if="user.about" class="text" @click="textLink($event, router)" v-html="user.about"></div>
+    <div v-if="user.about" class="text" @click="textLink($event, router)" v-html="localLinks(user.about)"></div>
     <h2 v-if="user.stories.length">Recent stories</h2>
     <nav v-if="user.stories.length > 1" class="sortbar">
       Sort:
