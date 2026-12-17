@@ -27,6 +27,44 @@ const select = (id) => {
   if (id) markRead(id)
 }
 
+// The line between the panes drags. A width chosen this way is remembered; double-click goes back to the default.
+const WIDTH_KEY = 'later-list-width'
+const width = ref(Number(localStorage.getItem(WIDTH_KEY)) || null)
+const listStyle = computed(() => (width.value ? { width: `clamp(240px, ${width.value}px, calc(100% - 360px))` } : null))
+const dragging = ref(false)
+let grab = 0
+function setWidth(px) {
+  const room = listPane.value.parentElement.clientWidth - 360
+  width.value = Math.round(Math.min(Math.max(px, 240), room))
+}
+function keepWidth() {
+  if (width.value) localStorage.setItem(WIDTH_KEY, String(width.value))
+  else localStorage.removeItem(WIDTH_KEY)
+}
+function startDrag(e) {
+  if (e.button !== 0) return
+  e.preventDefault()
+  e.currentTarget.setPointerCapture(e.pointerId)
+  grab = e.clientX - listPane.value.getBoundingClientRect().width
+  dragging.value = true
+}
+function drag(e) {
+  if (dragging.value) setWidth(e.clientX - grab)
+}
+function endDrag() {
+  if (!dragging.value) return
+  dragging.value = false
+  keepWidth()
+}
+function nudge(by) {
+  setWidth(listPane.value.getBoundingClientRect().width + by)
+  keepWidth()
+}
+function resetWidth() {
+  width.value = null
+  keepWidth()
+}
+
 const list = ref(null)
 // The view is kept alive behind other pages, but a pane loses its scroll position while detached.
 const listPane = ref(null)
@@ -58,9 +96,25 @@ watch(
 <template>
   <StoryList v-if="!wide" :key="sort + tag" feed="later" :sort="sort" :tag="tag" />
   <div v-else class="panes">
-    <div ref="listPane" class="pane-list" @scroll="listTop = $event.target.scrollTop">
+    <div ref="listPane" class="pane-list" :style="listStyle" @scroll="listTop = $event.target.scrollTop">
       <StoryList ref="list" :key="sort + tag" feed="later" :sort="sort" :tag="tag" pane :selected="selected" @select="select" />
     </div>
+    <div
+      class="pane-split"
+      :class="{ dragging }"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Width of the story list"
+      tabindex="0"
+      title="Drag to resize · double-click to reset"
+      @pointerdown="startDrag"
+      @pointermove="drag"
+      @pointerup="endDrag"
+      @lostpointercapture="endDrag"
+      @dblclick="resetWidth"
+      @keydown.left.prevent="nudge(-20)"
+      @keydown.right.prevent="nudge(20)"
+    ></div>
     <div ref="reader" class="pane-read">
       <template v-if="selected">
         <ItemView :key="selected" :id="String(selected)" />

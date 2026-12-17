@@ -229,6 +229,10 @@ a.tag:hover { background: #e6edf3; border-color: #9fb0c0; color: #1f2933; text-d
 }
 .panes { display: flex; height: calc(100dvh - var(--topbar, 40px)); }
 .pane-list { flex: none; width: clamp(330px, 32%, 460px); overflow-y: auto; padding: 8px 10px 40px; border-right: 1px solid #e3e3d8; }
+.pane-split { flex: none; position: relative; z-index: 2; width: 9px; margin: 0 -4px 0 -5px; cursor: col-resize; touch-action: none; outline: none; }
+.pane-split::after { content: ''; position: absolute; top: 0; bottom: 0; left: 3px; width: 3px; background: var(--accent); opacity: 0; transition: opacity 0.12s; }
+.pane-split:hover::after, .pane-split:focus-visible::after { opacity: 0.35; }
+.pane-split.dragging::after { opacity: 0.7; }
 .pane-read { flex: 1; min-width: 0; overflow-y: auto; padding: 8px 28px 60px; }
 .pane-read .item { max-width: 900px; }
 .pane-list .page-block { display: block; }
