@@ -11,8 +11,7 @@ import { panel, closePanel } from '../mine.js'
 import { saved, toggle } from '../saved.js'
 
 // parent: the story or comment this one replies to, for the time between the two.
-// all: opened by hand in the "only new" view, so show it and everything under it in full.
-const props = defineProps({ node: Object, parent: Object, all: Boolean })
+const props = defineProps({ node: Object, parent: Object })
 const router = useRouter()
 const expanded = ref(false)
 const fresh = inject('freshIds', null)
@@ -21,10 +20,11 @@ const since = inject('since', null)
 const mark = computed(() => since?.value ?? 0)
 
 // In the "only new" view a comment starts collapsed unless it or something under it is new. The reader's own
-// click wins until the view is switched; opening one of these shows everything under it.
+// click wins until the view is switched; opening one of these shows its text in full, and its replies start
+// collapsed by the same rule.
 const chosen = ref(null) // true or false once [+] or [–] was clicked
 const opened = ref(false)
-const startsCollapsed = computed(() => !!onlyNew?.value && !props.all && !hasNew(props.node, mark.value))
+const startsCollapsed = computed(() => !!onlyNew?.value && !hasNew(props.node, mark.value))
 const collapsed = computed(() => chosen.value ?? startsCollapsed.value)
 function toggleCollapsed() {
   if (collapsed.value && startsCollapsed.value) opened.value = true
@@ -39,7 +39,7 @@ watch(
 )
 
 // In the "only new" view an older comment is there as context for a newer reply: show its first lines.
-const context = computed(() => !!onlyNew?.value && !props.all && !opened.value && !expanded.value && !isNew(props.node, mark.value))
+const context = computed(() => !!onlyNew?.value && !opened.value && !expanded.value && !isNew(props.node, mark.value))
 // Only text that is longer than the shortened height gets cut and offers "show all".
 const textEl = ref(null)
 const long = ref(false)
@@ -103,6 +103,6 @@ const after = computed(() => {
         <p v-else class="muted">{{ node.dead ? '[flagged]' : '[deleted]' }}</p>
       </template>
     </div>
-    <CommentList v-if="!collapsed && node.children.length" :nodes="node.children" :parent="node" :all="all || opened" />
+    <CommentList v-if="!collapsed && node.children.length" :nodes="node.children" :parent="node" />
   </li>
 </template>
