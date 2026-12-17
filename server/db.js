@@ -185,6 +185,37 @@ if (unfilled.length) {
   await run('DROP TABLE site_fill')
 }
 
+// Saved as a library. Each saved row keeps a copy of what was saved (title, link, author, time;
+// for a comment its text and story), so the lists still read right if HN removes the item. user_id is 1
+// while the reader has one user; it is there so these rows can move to an accounts database later.
+await run('ALTER TABLE saved ADD COLUMN IF NOT EXISTS user_id INTEGER DEFAULT 1')
+for (const [col, type] of [
+  ['item_type', 'VARCHAR'], ['title', 'VARCHAR'], ['url', 'VARCHAR'], ['author', 'VARCHAR'], ['item_time', 'BIGINT'],
+  ['text', 'VARCHAR'], ['story_id', 'INTEGER'], ['story_title', 'VARCHAR'],
+]) {
+  await run(`ALTER TABLE saved ADD COLUMN IF NOT EXISTS ${col} ${type}`)
+}
+await run(`UPDATE saved SET item_type = i.type, title = i.title, url = i.url, author = i.author, item_time = i.time
+           FROM items i WHERE saved.item_id = i.id AND saved.item_type IS NULL`)
+await run(`
+-- The reader's own tags on an item, lowercase words with hyphens (see saved.js). They belong to the item,
+-- not to one list, so they survive Done, unsave and Undo.
+CREATE TABLE IF NOT EXISTS my_tags (
+  user_id INTEGER NOT NULL DEFAULT 1, item_id INTEGER NOT NULL, tag VARCHAR NOT NULL, added_at BIGINT NOT NULL,
+  PRIMARY KEY (user_id, item_id, tag)
+);
+-- Automatic topics or names the reader hid on one item. Hidden everywhere, for this one user.
+CREATE TABLE IF NOT EXISTS hidden_tags (
+  user_id INTEGER NOT NULL DEFAULT 1, item_id INTEGER NOT NULL, tag VARCHAR NOT NULL,
+  PRIMARY KEY (user_id, item_id, tag)
+);
+-- The reader's note on an item.
+CREATE TABLE IF NOT EXISTS my_notes (
+  user_id INTEGER NOT NULL DEFAULT 1, item_id INTEGER NOT NULL, note VARCHAR NOT NULL, updated_at BIGINT NOT NULL,
+  PRIMARY KEY (user_id, item_id)
+);
+`)
+
 export async function closeAll() {
   try {
     await run('CHECKPOINT')

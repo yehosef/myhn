@@ -48,6 +48,12 @@ export function toggle(id, kind) {
   return change(() => saved[kind].add(id), 'POST', { kind, id })
 }
 
+/** Read later's Done, keeping it in Saved. Undo puts it back on Read later; it stays saved. */
+export async function doneAndSave(id) {
+  if (!saved.saved.has(id)) await change(() => saved.saved.add(id), 'POST', { kind: 'saved', id })
+  if (!error.text) await remove([id], 'later')
+}
+
 export function undo() {
   const { kind, ids } = saved.removed
   saved.removed = null

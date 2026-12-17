@@ -10,7 +10,9 @@ import UserName from '../components/UserName.vue'
 import SaveButtons from '../components/SaveButtons.vue'
 import RowSummary from '../components/RowSummary.vue'
 import { saved, remove, undo, markRead, error as saveError } from '../saved.js'
-import { plural, setTitle, localHref } from '../text.js'
+import SavePanel from '../components/SavePanel.vue'
+import { panel } from '../mine.js'
+import { plural, setTitle, localHref, localLinks } from '../text.js'
 import { sparks, loadSparks } from '../spark.js'
 import { karmas, loadListKarma, shortNumber, karmaTip } from '../karma.js'
 import { noteMarks } from '../marks.js'
@@ -18,21 +20,24 @@ import { markSeen } from '../seen.js'
 import { useRouter } from 'vue-router'
 
 // pane: this list is the left side of the two-pane Read later view, where a row is chosen instead of opened.
-const props = defineProps({ feed: String, sort: String, tag: { type: String, default: '' }, pane: Boolean, selected: Number })
-const emit = defineEmits(['select'])
+// q: search words (Saved and Read later only).
+const props = defineProps({ feed: String, sort: String, tag: { type: String, default: '' }, q: { type: String, default: '' }, pane: Boolean, selected: Number })
+const emit = defineEmits(['select', 'facets'])
 
 // Sorted or filtered lists are rebuilt by the server, so live changes refetch instead of moving rows by hand.
 const current = computed(() => props.sort || defaultSort(props.feed))
 const own = computed(() => !!FEEDS[props.feed].own) // Read later or Saved
 const sorted = computed(() => current.value !== defaultSort(props.feed))
 const show = computed(() => (live.seenAt && !own.value ? live.show : 'all')) // without a mark everything is new
-const filtered = computed(() => show.value !== 'all' || !!props.tag)
+const filtered = computed(() => show.value !== 'all' || !!props.tag || !!props.q)
 // A sorted or filtered list is rebuilt by the server, so any ranking change can alter it. Each story
 // keeps the number it holds in the list itself (s.rank).
 const reordered = computed(() => sorted.value || filtered.value)
 // A chip narrows this list to one topic; the sort order is kept.
-const tagLink = (t) => ({ query: { ...(props.sort ? { sort: props.sort } : {}), tag: t } })
-const noTagLink = computed(() => ({ query: props.sort ? { sort: props.sort } : {} }))
+const tagLink = (t) => ({ query: { ...(props.sort ? { sort: props.sort } : {}), ...(props.q ? { q: props.q } : {}), tag: t } })
+const noTagLink = computed(() => ({ query: { ...(props.sort ? { sort: props.sort } : {}), ...(props.q ? { q: props.q } : {}) } }))
+// Own tags on a row link to that tag in Saved, wherever the row is.
+const mineLink = (t) => (props.feed === 'saved' ? tagLink(t) : { path: '/saved', query: { tag: t } })
 
 // Endless scroll: pages 1..n are loaded in order and shown as blocks, each with a sticky "Page N" label.
 const pages = ref([]) // [{ page, ids, stories }]
@@ -104,8 +109,9 @@ async function load({ silent = false, keep = true } = {}) {
   try {
     const count = Math.max(1, pages.value.length)
     const held = keep && show.value !== 'all' ? allStories.value.map((s) => s.id) : []
-    const d = await fetchFeed(props.feed, 1, current.value, count, show.value, held, props.tag)
+    const d = await fetchFeed(props.feed, 1, current.value, count, show.value, held, props.tag, props.q)
     if (mine !== seq) return
+    if (d.facets) emit('facets', d.facets)
     const before = new Map(allStories.value.map((s) => [s.id, s]))
     if (before.size) {
       for (const p of d.pages) {
@@ -134,7 +140,7 @@ async function loadMore() {
   loadingMore.value = true
   try {
     const held = show.value !== 'all' ? allStories.value.map((s) => s.id) : []
-    const d = await fetchFeed(props.feed, next, current.value, 1, show.value, held, props.tag)
+    const d = await fetchFeed(props.feed, next, current.value, 1, show.value, held, props.tag, props.q)
     if (mine !== seq) return
     // A list that shifted between requests can repeat a story: show each only once.
     const seen = new Set(allStories.value.map((s) => s.id))
@@ -187,6 +193,11 @@ watch(
   () => saved.version,
   () => own.value && refresh(),
 )
+// Tags and notes edited in a row's panel change the tag column and what the filter and search match.
+watch(
+  () => panel.closed,
+  () => own.value && refresh(),
+)
 // Clear all empties the whole list, not only the rows loaded.
 async function clearAll() {
   const res = await fetch('/api/saved')
@@ -202,14 +213,14 @@ const router = useRouter()
 const hasDiscussion = (s) => s.type !== 'job' || !s.url
 function openRow(e, s) {
   if (props.pane) {
-    if (e.button !== 0 || e.target.closest('button') || String(window.getSelection())) return
+    if (e.button !== 0 || e.target.closest('button, .save-panel') || String(window.getSelection())) return
     if (e.metaKey || e.ctrlKey || e.shiftKey) return // links keep opening in a new tab
     e.preventDefault()
     s.seen = true
     return emit('select', s.id)
   }
   if (!hasDiscussion(s) || e.button > 1) return
-  if (e.target.closest('a, button, input, label, .row-summary') || String(window.getSelection())) return
+  if (e.target.closest('a, button, input, textarea, label, .row-summary, .save-panel') || String(window.getSelection())) return
   opened(s)
   const to = `/item/${s.id}`
   if (e.metaKey || e.ctrlKey || e.button === 1) window.open(router.resolve(to).href, '_blank', 'noopener')
@@ -314,14 +325,14 @@ onUnmounted(() => {
   <button v-if="waiting && !live.auto" class="changed" @click="load({ silent: true })">Updates available · click to refresh</button>
 
   <div v-if="tag" class="tag-filter">
-    Topic <span class="tag on">{{ tag }}</span>
+    {{ own ? 'Tag' : 'Topic' }} <span class="tag on">{{ tag }}</span>
     <RouterLink :to="noTagLink" class="clear" title="Show every story again">✕ clear</RouterLink>
-    <span class="muted">{{ total }} stor{{ total === 1 ? 'y' : 'ies' }} in this list</span>
+    <span class="muted">{{ total }} {{ feed === 'saved' ? (total === 1 ? 'item' : 'items') : `stor${total === 1 ? 'y' : 'ies'}` }} in this list</span>
   </div>
 
   <nav class="sortbar">
     Sort:
-    <RouterLink v-for="k in sortsFor(feed)" :key="k" :to="sortLink(feed, k, tag)" :class="{ active: current === k }">{{ SORTS[k] }}</RouterLink>
+    <RouterLink v-for="k in sortsFor(feed)" :key="k" :to="sortLink(feed, k, tag, q)" :class="{ active: current === k }">{{ SORTS[k] }}</RouterLink>
     <button v-if="feed === 'later' && total" class="clear-all" @click="clearAll">Clear all</button>
     <span v-if="live.seenAt && !own" class="show" role="group" aria-label="Which stories to show">
       Show:
@@ -344,10 +355,12 @@ onUnmounted(() => {
 
   <p v-if="error && !hasStories" class="error">{{ error }}</p>
   <p v-else-if="loading" class="muted">Loading…</p>
-  <p v-else-if="!hasStories && tag" class="muted">No story in this list has the topic "{{ tag }}". Only stories that have been in Top are tagged. <RouterLink :to="noTagLink">Clear the topic</RouterLink></p>
+  <p v-else-if="!hasStories && q" class="muted">Nothing here matches "{{ q }}"<template v-if="tag"> with the tag "{{ tag }}"</template>. Search looks in titles, sites, authors, comment text, tags, notes and summaries.</p>
+  <p v-else-if="!hasStories && tag && own" class="muted">Nothing in this list has the tag "{{ tag }}". <RouterLink :to="noTagLink">Clear the tag</RouterLink></p>
+  <p v-else-if="!hasStories && tag" class="muted">No story in this list has the topic "{{ tag }}". Stories get topics once they reach Top or are saved. <RouterLink :to="noTagLink">Clear the topic</RouterLink></p>
   <p v-else-if="!hasStories && show !== 'all'" class="muted">Nothing new here. <a href="#" @click.prevent="setShow('all')">Show all stories</a></p>
   <p v-else-if="!hasStories && feed === 'later'" class="muted">Nothing to read. Press the clock beside a story to queue it here; its article gets summarized.</p>
-  <p v-else-if="!hasStories && feed === 'saved'" class="muted">Nothing saved. Press the bookmark beside a story to keep it here.</p>
+  <p v-else-if="!hasStories && feed === 'saved'" class="muted">Nothing saved. Press the bookmark beside a story or comment to keep it here and tag it.</p>
   <p v-else-if="!hasStories" class="muted">Nothing here yet. The first sync is still loading this list.</p>
 
   <template v-else>
@@ -357,17 +370,26 @@ onUnmounted(() => {
         <li v-for="s in pg.stories" :key="s.id" class="story" :class="{ clickable: pane || hasDiscussion(s), selected: pane && s.id === selected, flash: flash[s.id], seen: s.seen, unseen: live.seenAt && !s.seen, 'has-new': s.seen && s.newComments }" @click.capture="pane && openRow($event, s)" @click="pane || openRow($event, s)" @auxclick="$event.button === 1 && openRow($event, s)">
           <span v-if="!own" class="rank" :title="rankTitle(s)">{{ s.rank }}.</span>
           <div class="body">
-            <div class="title" :style="titleStyle(s)">
+            <div v-if="s.type === 'comment'" class="title comment-title">
+              <RouterLink :to="`/item/${s.id}`" @click="opened(s)">Comment on {{ s.storyTitle ?? 'a story' }}</RouterLink>
+            </div>
+            <div v-else class="title" :style="titleStyle(s)">
               <a v-if="s.url && !localHref(s.url)" :href="s.url" target="_blank" rel="noopener" @click="opened(s)" @auxclick="opened(s)">{{ s.title }}</a>
               <RouterLink v-else :to="localHref(s.url ?? '') ?? `/item/${s.id}`" @click="opened(s)">{{ s.title ?? '[deleted]' }}</RouterLink>
               <span v-if="domain(s.url)" class="domain">({{ domain(s.url) }})</span>
             </div>
-            <div v-if="live.tags && s.tags?.length" class="tags" :title="s.tagNames?.length ? `About: ${s.tagNames.join(', ')}` : ''">
-              <RouterLink v-for="t in s.tags" :key="t" :to="tagLink(t)" class="tag" :class="{ unsure: s.tagsUnsure, on: t === tag }" :title="`Only stories about ${t} in ${FEEDS[feed].title}`">{{ t }}</RouterLink>
+            <div v-if="s.type === 'comment' && s.text" class="saved-comment" v-html="localLinks(s.text)"></div>
+            <div v-if="s.mine?.length || (live.tags && s.tags?.length)" class="tags" :title="s.tagNames?.length ? `About: ${s.tagNames.join(', ')}` : ''">
+              <RouterLink v-for="t in s.mine ?? []" :key="`m-${t}`" :to="mineLink(t)" class="tag mine" :class="{ on: t === tag }" :title="`Your tag. Everything saved with ${t}`">{{ t }}</RouterLink>
+              <template v-if="live.tags">
+                <RouterLink v-for="t in (s.tags ?? []).filter((x) => !s.mine?.includes(x))" :key="t" :to="tagLink(t)" class="tag" :class="{ unsure: s.tagsUnsure, on: t === tag }" :title="`Only ${feed === 'saved' ? 'items' : 'stories'} about ${t} in ${FEEDS[feed].title}`">{{ t }}</RouterLink>
+              </template>
             </div>
+            <p v-if="s.note" class="row-note" :title="s.note">{{ s.note }}</p>
             <div class="meta">
               <template v-if="s.type !== 'job'">by <UserName :name="s.by" /></template>
               <Age :time="s.time" />
+              <span v-if="s.goneOnHN" class="muted" title="Removed on Hacker News; this is the copy taken when you saved it"> · removed on HN</span>
               <span v-if="live.listKarma && s.descendants && karmas[s.id]?.discussion != null" class="karma" :title="karmaTip(karmas[s.id])">
                 · {{ karmas[s.id].known < karmas[s.id].commenters ? '~' : '' }}{{ shortNumber(karmas[s.id].discussion) }} discussion karma
               </span>
@@ -377,7 +399,7 @@ onUnmounted(() => {
               <RowSummary v-else :id="s.id" :state="s.summary" @changed="refresh()" />
             </template>
           </div>
-          <div v-if="s.type !== 'job'" class="stats">
+          <div v-if="s.type !== 'job' && s.type !== 'comment'" class="stats">
             <span class="stat">
               <span class="n">{{ plural(s.score, 'point') }}</span>
               <span v-if="live.sparklines" class="line"><Sparkline :data="sparks[s.id]?.score" :current="s.score" kind="points" /></span>
@@ -387,7 +409,8 @@ onUnmounted(() => {
               <span v-if="live.sparklines" class="line"><Sparkline v-if="s.descendants" :data="sparks[s.id]?.comments" :current="s.descendants" kind="comments" /></span>
             </span>
           </div>
-          <SaveButtons :id="s.id" :done="feed === 'later'" />
+          <SaveButtons :id="s.id" :done="feed === 'later'" :comment="s.type === 'comment'" />
+          <SavePanel v-if="panel.id === s.id" :item="s" />
         </li>
       </TransitionGroup>
     </section>
@@ -398,7 +421,7 @@ onUnmounted(() => {
     <div ref="sentinel" class="sentinel">
       <span v-if="error" class="error">{{ error }} · <a href="#" @click.prevent="error = ''; loadMore()">retry</a></span>
       <span v-else-if="hasMore">{{ loadingMore ? 'Loading more…' : '' }}</span>
-      <span v-else>End of list · {{ total.toLocaleString() }} {{ total === 1 ? 'story' : 'stories' }}</span>
+      <span v-else>End of list · {{ total.toLocaleString() }} {{ feed === 'saved' ? (total === 1 ? 'item' : 'items') : total === 1 ? 'story' : 'stories' }}</span>
     </div>
   </template>
 </template>

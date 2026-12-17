@@ -5,12 +5,12 @@ import { fileURLToPath } from 'node:url'
 import { all, get, IN_IDS, closeAll } from './db.js'
 import { hub } from './hub.js'
 import { summaryState, startSummary, summarizeLater } from './summary.js'
-import { KINDS, savedIds, savedRows, addSaved, removeSaved, restoreSaved, markRead } from './saved.js'
+import { KINDS, savedIds, savedRows, addSaved, removeSaved, restoreSaved, markRead, addMine, editMine, mineOf } from './saved.js'
 import { startReplies, replyState, listReplies, markRepliesRead, setReplyUser } from './replies.js'
 import { getSeen, setSeen, recordOpen, annotate, SHOW } from './seen.js'
 import { sparks, MAX_IDS } from './spark.js'
 import { commentKarma, listKarma, karmaOf, person } from './karma.js'
-import { startTagging, addTags, tagStatus, setTagging } from './tags.js'
+import { startTagging, addTags, tagStatus, setTagging, tagSoon } from './tags.js'
 import { start, getStatus, getItemNow, ensureItems, fetchUserNow, enqueue, FEEDS, RANK_HISTORY_FEEDS } from './sync.js'
 
 const PORT = Number(process.env.PORT || 9001)
@@ -39,6 +39,9 @@ const pub = (r) => ({
   dead: !!r.dead,
   deleted: !!r.deleted,
 })
+
+// Automatic topics and names, then the reader's own tags, note and hidden topics.
+const addAll = async (items) => addMine(await addTags(items))
 
 const rowsByIds = (ids) => (ids.length ? all(`SELECT * FROM items WHERE id ${IN_IDS}`, { ids: JSON.stringify(ids) }) : [])
 
@@ -105,7 +108,7 @@ async function feedPage(feed, page, sort = 'rank', count = 1, show = null, keep 
     await ensureItems(ranking, { timeoutMs: 8000 })
     let list = (await rowsByIds(ranking)).filter((r) => live(r)).map(pub)
     if (wanted) list = (await annotate(list, feed)).filter((s) => wanted(s) || keep.has(s.id))
-    if (tag) list = (await addTags(list)).filter((s) => s.tags?.includes(tag))
+    if (tag) list = (await addAll(list)).filter((s) => s.tags?.includes(tag) || s.mine?.includes(tag))
     list.sort((a, b) => (SORTS[sort]?.(a, b) || 0) || rankOf.get(a.id) - rankOf.get(b.id))
     total = list.length
     rows = list.slice(offset, offset + span)
@@ -124,18 +127,65 @@ async function feedPage(feed, page, sort = 'rank', count = 1, show = null, keep 
   }
   const shown = chunks.flatMap((c) => c.stories)
   await annotate(shown, feed)
-  await addTags(shown)
+  await addAll(shown)
   return { feed, pageSize: PAGE_SIZE, sort, total, updatedAt: row.updated_at, pages: pagesOf(page, chunks) }
 }
 
 // ------------------------------------------------------------------ the reader's own lists
 
 // Read later and Saved. Their own order is latest addition first; a row is "seen" once opened from here.
-async function savedFeed(kind, page, sort, count = 1, tag = null) {
-  let list = (await savedRows(kind)).map((r) => ({ ...pub(r), read: !!r.read_at }))
+// Saved also holds comments. A row whose item is gone from the local copy, or was removed on HN, shows the
+// copy taken when it was saved. q: words that must all appear in the title, site, author, text, tags,
+// names, own tags, note or summary. The result carries the own tags and topics of the searched list
+// with their counts (facets), for the tag column.
+const stripHtml = (h) => (h ?? '').replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/&[a-z#0-9]+;/g, ' ')
+const hostOf = (u) => (u && URL.canParse(u) ? new URL(u).hostname.replace(/^www\./, '') : '')
+
+async function savedFeed(kind, page, sort, count = 1, tag = null, q = '') {
+  const rows = await savedRows(kind)
+  let list = rows.map((r) => {
+    const gone = r.id == null || !!r.deleted || !!r.dead
+    const base = r.id == null ? { id: r.saved_id, type: r.saved_type } : pub(r)
+    return {
+      ...base,
+      by: base.by ?? r.saved_author,
+      time: base.time ?? r.saved_time,
+      title: base.title ?? r.saved_title,
+      url: base.url ?? r.saved_url,
+      text: base.text ?? r.saved_text,
+      dead: false,
+      deleted: false,
+      goneOnHN: gone,
+      storyId: r.story_id,
+      storyTitle: r.story_title,
+      savedAt: r.added_at,
+      read: !!r.read_at,
+    }
+  })
   await annotate(list)
   for (const s of list) s.seen = s.read
-  if (tag) list = (await addTags(list)).filter((s) => s.tags?.includes(tag))
+  await addAll(list)
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean)
+  if (words.length) {
+    const ids = list.map((s) => s.id)
+    const sums = new Map(
+      ids.length ? (await all(`SELECT item_id, summary FROM summaries WHERE item_id ${IN_IDS}`, { ids: JSON.stringify(ids) })).map((r) => [r.item_id, r.summary]) : [],
+    )
+    list = list.filter((s) => {
+      const hay = [s.title, s.storyTitle, hostOf(s.url), s.by, stripHtml(s.text), ...(s.tags ?? []), ...(s.tagNames ?? []), ...(s.mine ?? []), s.note, sums.get(s.id)]
+        .filter(Boolean)
+        .join('\n')
+        .toLowerCase()
+      return words.every((w) => hay.includes(w))
+    })
+  }
+  const count1 = (key) => {
+    const n = new Map()
+    for (const s of list) for (const t of new Set(s[key] ?? [])) n.set(t, (n.get(t) ?? 0) + 1)
+    return [...n].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([t, c]) => ({ tag: t, n: c }))
+  }
+  const facets = { mine: count1('mine'), topics: count1('tags') }
+  if (tag) list = list.filter((s) => s.tags?.includes(tag) || s.mine?.includes(tag))
   if (SORTS[sort]) list.sort(SORTS[sort])
   const chunks = []
   for (let i = 0; i < count; i++) {
@@ -144,9 +194,31 @@ async function savedFeed(kind, page, sort, count = 1, tag = null) {
     chunks.push({ ids: part.map((s) => s.id), stories: part })
   }
   const shown = chunks.flatMap((c) => c.stories)
-  await addTags(shown)
   if (kind === 'later') for (const s of shown) if (s.url) s.summary = await summaryState(s.id)
-  return { feed: kind, pageSize: PAGE_SIZE, sort, total: list.length, updatedAt: Date.now(), pages: pagesOf(page, chunks) }
+  return { feed: kind, pageSize: PAGE_SIZE, sort, total: list.length, facets, updatedAt: Date.now(), pages: pagesOf(page, chunks) }
+}
+
+// GET: the reader's own tags, note and hidden topics on one item, with completions and suggestions.
+// POST: one change ({ addTag | removeTag | hideTag | showTag | note }).
+async function mineApi(req, server, id) {
+  if (req.method === 'GET') return json({ ...(await mineOf(id)), ...(await topicsOf(id)) })
+  if (req.method !== 'POST') return json({ error: 'method not allowed' }, 405)
+  if (!localOnly(req, server)) return json({ error: 'This can only be changed from the computer running the reader' }, 403)
+  const body = await req.json().catch(() => ({}))
+  const change = {}
+  for (const k of ['addTag', 'removeTag', 'hideTag', 'showTag', 'note']) if (typeof body[k] === 'string') change[k] = body[k]
+  if (!Object.keys(change).length) return json({ error: 'nothing to change' }, 400)
+  try {
+    await editMine(id, change)
+  } catch (e) {
+    return json({ error: e.message }, 400)
+  }
+  return json({ ...(await mineOf(id)), ...(await topicsOf(id)) })
+}
+const topicsOf = async (id) => {
+  const [s] = await addTags([{ id }])
+  const tagged = !!(await get('SELECT 1 AS x FROM tagged WHERE item_id = $id', { id }))
+  return { tags: s.tags ?? [], tagNames: s.tagNames ?? [], tagsUnsure: !!s.tagsUnsure, tagged }
 }
 
 // GET: which stories are on the lists. POST adds, undoes a removal, or notes a read; DELETE removes.
@@ -170,6 +242,7 @@ async function savedApi(req, server) {
     } catch (e) {
       return json({ error: e.message }, 400)
     }
+    tagSoon() // topics within seconds, inside the tagging limits
   }
   // Summaries for Read later start by themselves (they spend Claude usage, hence the check above).
   if (req.method === 'POST' && body.kind === 'later') await summarizeLater()
@@ -289,7 +362,7 @@ async function userPage(id) {
     .filter((r) => r && r.type === 'story' && r.title && !r.dead && !r.deleted) // HN serves bare stubs for removed stories
     .map(pub)
   await annotate(stories)
-  await addTags(stories)
+  await addAll(stories)
   return { id: u.id, created: u.created, karma: u.karma, about: u.about, submittedCount: submitted.length, stories }
 }
 
@@ -391,8 +464,14 @@ async function api(req, url, server) {
     return found ? json(found) : json({ error: 'not found' }, 404)
   }
   if (p === '/api/saved') return savedApi(req, server)
+  if ((m = p.match(/^\/api\/mine\/(\d+)$/))) {
+    const id = Number(m[1])
+    if (!(id > 0 && id < 2 ** 31)) return json({ error: 'id required' }, 400)
+    return mineApi(req, server, id)
+  }
   if ((m = p.match(/^\/api\/feed\/(later|saved)$/))) {
-    return json(await savedFeed(m[1], pageParam(url), url.searchParams.get('sort'), countParam(url), tagParam(url)))
+    const q = (url.searchParams.get('q') ?? '').slice(0, 200)
+    return json(await savedFeed(m[1], pageParam(url), url.searchParams.get('sort'), countParam(url), tagParam(url), q))
   }
   if ((m = p.match(/^\/api\/feed\/(\w+)$/))) {
     if (!FEEDS[m[1]]) return json({ error: 'unknown feed' }, 404)
@@ -421,7 +500,7 @@ async function api(req, url, server) {
   }
   if ((m = p.match(/^\/api\/item\/(\d+)$/))) {
     const tree = await itemTree(Number(m[1]))
-    if (tree) await addTags([tree])
+    if (tree) await addAll([tree])
     return tree ? json(tree) : json({ error: 'not found' }, 404)
   }
   if ((m = p.match(/^\/api\/user\/([^/]+)$/))) {

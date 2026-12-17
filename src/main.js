@@ -6,6 +6,7 @@ import ItemView from './views/ItemView.vue'
 import UserView from './views/UserView.vue'
 import LaterView from './views/LaterView.vue'
 import RepliesView from './views/RepliesView.vue'
+import SavedView from './views/SavedView.vue'
 import { FEEDS, SORTS } from './api.js'
 import { startLive } from './live.js'
 import './style.css'
@@ -14,7 +15,8 @@ const routes = [
   { path: '/', redirect: '/top' },
   { path: '/later', component: LaterView },
   { path: '/replies', component: RepliesView },
-  ...Object.keys(FEEDS).filter((feed) => feed !== 'later').map((feed) => ({
+  { path: '/saved', component: SavedView },
+  ...Object.keys(FEEDS).filter((feed) => feed !== 'later' && feed !== 'saved').map((feed) => ({
     path: `/${feed}`,
     component: StoryList,
     props: (route) => ({ feed, sort: route.query.sort in SORTS ? route.query.sort : '', tag: typeof route.query.tag === 'string' ? route.query.tag : '' }),

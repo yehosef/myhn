@@ -27,7 +27,7 @@ export const defaultSort = (feed) => (FEEDS[feed]?.own ? 'added' : 'rank')
 export const sortsFor = (feed) =>
   Object.keys(SORTS).filter((k) => k !== (FEEDS[feed]?.own ? 'rank' : 'added') && !(feed === 'jobs' && (k === 'points' || k === 'comments')))
 // Choosing a sort order keeps the topic filter.
-export const sortLink = (feed, key, tag) => ({ query: { ...(key === defaultSort(feed) ? {} : { sort: key }), ...(tag ? { tag } : {}) } })
+export const sortLink = (feed, key, tag, q) => ({ query: { ...(key === defaultSort(feed) ? {} : { sort: key }), ...(tag ? { tag } : {}), ...(q ? { q } : {}) } })
 export const SHOWS = { all: 'All', new: 'New stories', activity: 'Anything new' }
 export const SHOW_TIPS = { all: 'Every story', new: 'Only stories you have not seen', activity: 'Unseen stories, and seen ones with new comments' }
 
@@ -48,8 +48,9 @@ export const getSummary = (id) => get(`/item/${id}/summary`)
 export const startSummary = (id, force = false) => post(`/item/${id}/summary`, { force })
 // pages: how many consecutive pages to return from `page`; the result is { pages: [{ page, ids, stories }], total, ... }.
 // show: 'all', 'new' or 'activity'. keep: ids to hold on screen even if they no longer qualify.
-export const fetchFeed = (feed, page, sort, pages = 1, show = 'all', keep = [], tag = '') =>
-  get(`/feed/${feed}?page=${page}&pages=${pages}&sort=${sort}&show=${show}${keep.length ? `&keep=${keep.join(',')}` : ''}${tag ? `&tag=${encodeURIComponent(tag)}` : ''}`)
+// q: search words, for the reader's own lists. Their result also carries facets: { mine, topics }, each [{ tag, n }].
+export const fetchFeed = (feed, page, sort, pages = 1, show = 'all', keep = [], tag = '', q = '') =>
+  get(`/feed/${feed}?page=${page}&pages=${pages}&sort=${sort}&show=${show}${keep.length ? `&keep=${keep.join(',')}` : ''}${tag ? `&tag=${encodeURIComponent(tag)}` : ''}${q ? `&q=${encodeURIComponent(q)}` : ''}`)
 export const recordOpen = (id) => post('/opened', { id }) // { prev }: unix seconds of the visit before, or 0
 export const fetchItem = (id) => get(`/item/${id}`) // item with its nested comment tree
 export const fetchKarma = (id) => get(`/item/${id}/karma`) // { discussion, perPerson, total, comments, commenters, known }

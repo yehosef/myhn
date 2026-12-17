@@ -1,5 +1,6 @@
-// Topic tags for stories in the Top list, made by Claude Haiku through the `claude` command.
-// Every ten minutes the stories in Top that have no tags yet are sent in batches of 50 with their title,
+// Topic tags for stories in the Top list and for everything the reader saves, made by Claude Haiku through
+// the `claude` command. A save asks for a run within seconds; otherwise every ten minutes the items that
+// have no tags yet (saved ones first, then Top) are sent in batches of 50 with their title,
 // link and the start of their text (never the article). The model picks 1 to 3 topics from the fixed list in
 // topics.js and up to 4 names (companies, products, people). It runs on the machine's own Claude login, so
 // a call uses a little of that account's usage; the API-equivalent cost of each call is recorded in tag_runs.
@@ -51,6 +52,7 @@ let busy = false
 let pausedUntil = 0
 let lastError = null
 let started = false
+let again = false // asked for while a run was busy: run once more after it
 const attempts = new Map()
 let summary = { on: enabled, paused: null, listed: 0, tagged: 0, spent24h: 0, spentTotal: 0, tagsStored: 0, error: null }
 
@@ -110,6 +112,25 @@ async function untaggedTop() {
   )
   const pos = new Map(ranking.map((id, i) => [id, i]))
   return { listed: ranking.length, todo: rows.sort((a, b) => pos.get(a.id) - pos.get(b.id)) }
+}
+
+// Saved stories and comments without tags, latest save first. A comment goes with its story's title.
+async function untaggedSaved() {
+  return all(
+    `SELECT s.item_id AS id, max(s.added_at) AS added,
+            any_value(CASE WHEN s.item_type = 'comment' THEN 'Comment on: ' || coalesce(s.story_title, '') ELSE coalesce(s.title, i.title) END) AS title,
+            any_value(coalesce(s.url, i.url)) AS url, any_value(coalesce(s.text, i.text)) AS text
+     FROM saved s LEFT JOIN items i ON i.id = s.item_id
+     WHERE s.removed_at IS NULL AND s.item_id NOT IN (SELECT item_id FROM tagged)
+     GROUP BY s.item_id ORDER BY added DESC`,
+  )
+}
+
+/** A save happened: tag it now, inside the same daily limit and cost alarm as the ten-minute run. */
+export function tagSoon() {
+  if (!enabled || now() < pausedUntil) return
+  if (busy) again = true
+  else setTimeout(cycle, 300)
 }
 
 const cleanName = (s) =>
@@ -172,7 +193,9 @@ async function cycle() {
   if (!enabled || busy || now() < pausedUntil) return
   busy = true
   try {
-    const { todo } = await untaggedTop()
+    const savedTodo = await untaggedSaved()
+    const first = new Set(savedTodo.map((r) => r.id))
+    const todo = [...savedTodo, ...(await untaggedTop()).todo.filter((r) => !first.has(r.id))]
     for (let i = 0; i < todo.length && enabled; i += BATCH) {
       if ((await spent(now() - 86_400_000)) >= DAILY_USD) {
         lastError = `Daily limit of $${DAILY_USD} reached; tagging resumes as older calls leave the 24-hour window`
@@ -213,6 +236,10 @@ async function cycle() {
   } finally {
     busy = false
     await refreshSummary().catch(() => {})
+    if (again) {
+      again = false
+      setTimeout(cycle, 300)
+    }
   }
 }
 
@@ -276,13 +303,18 @@ export async function tagStatus() {
   }
 }
 
-/** Adds tags (topics, in order), names and tagsUnsure to story objects, in place. */
+/**
+ * Adds tags (topics, in order), names and tagsUnsure to story objects, in place. Topics and names the
+ * reader hid on an item (hidden_tags, one user for now) are left out everywhere.
+ */
 export async function addTags(stories) {
   const ids = stories.map((s) => s.id).filter(Boolean)
   if (!ids.length) return stories
   const rows = await all(
     `SELECT t.item_id, t.tag, t.kind, g.sure FROM tags t JOIN tagged g ON g.item_id = t.item_id
-     WHERE t.item_id ${IN_IDS} ORDER BY t.item_id, t.kind DESC, t.pos`,
+     WHERE t.item_id ${IN_IDS}
+       AND NOT EXISTS (SELECT 1 FROM hidden_tags h WHERE h.user_id = 1 AND h.item_id = t.item_id AND h.tag = t.tag)
+     ORDER BY t.item_id, t.kind DESC, t.pos`,
     { ids: JSON.stringify(ids) },
   )
   const by = new Map()

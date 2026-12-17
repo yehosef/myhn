@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import { FEEDS, agoSeconds, timeAgo } from './api.js'
 import HeaderMenu from './components/HeaderMenu.vue'
 import { saved } from './saved.js'
+import { closePanel } from './mine.js'
 import { seenUi, markSeen } from './seen.js'
 import { live, setAuto, setSizeByScore, setTrendColors, setSparklines, setListKarma, setNameKarma, setTags } from './live.js'
 import { setTagging } from './api.js'
@@ -11,6 +12,8 @@ import { setTagging } from './api.js'
 // One line at every width: when room runs out, the HN lists fold into a menu (style.css) and the reader's
 // own two lists, Read later and Saved, stay.
 const route = useRoute()
+// A tag panel belongs to the page it was opened on, and Read later's reading pane moving to another story.
+watch(() => route.fullPath, () => closePanel())
 const feed = computed(() => (FEEDS[route.path.slice(1)] ? route.path.slice(1) : null))
 const hnLists = Object.keys(FEEDS).filter((key) => !FEEDS[key].own)
 const inHnList = computed(() => !!feed.value && !FEEDS[feed.value].own)
@@ -163,7 +166,7 @@ const seenTip = computed(() =>
             <span class="track"></span>
             <span class="switch-label">Topic tags</span>
           </label>
-          <label class="switch" title="Every ten minutes, stories in Top without tags are tagged by Claude Haiku. Uses a little of your Claude account's usage; progress and cost are in the status circle and at /api/tagging.">
+          <label class="switch" title="Every ten minutes, stories in Top without tags are tagged by Claude Haiku, and anything you save within seconds. Uses a little of your Claude account's usage; progress and cost are in the status circle and at /api/tagging.">
             <input type="checkbox" :checked="live.status?.tagging?.on" @change="setTagging($event.target.checked)" />
             <span class="track"></span>
             <span class="switch-label">Tag new stories (uses Claude)</span>
@@ -195,9 +198,9 @@ const seenTip = computed(() =>
   <main :class="{ 'two-pane': feed === 'later' }">
     <RouterView v-slot="{ Component, route }">
       <!-- Lists stay alive behind a story page, so Back returns to the same place in an endless scroll. -->
-      <KeepAlive include="StoryList,LaterView" :max="8">
-        <!-- Read later keeps its selected story in the query, so it is one view whatever the query says. -->
-        <component :is="Component" :key="route.path === '/later' ? route.path : route.fullPath" />
+      <KeepAlive include="StoryList,LaterView,SavedView" :max="8">
+        <!-- Read later keeps its selected story in the query, and Saved its search, so each is one view whatever the query says. -->
+        <component :is="Component" :key="route.path === '/later' || route.path === '/saved' ? route.path : route.fullPath" />
       </KeepAlive>
     </RouterView>
   </main>

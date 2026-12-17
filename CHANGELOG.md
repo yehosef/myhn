@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.31.0 — 2026-12-17
+
+- Saved is now a library. A column beside the list shows a search box, your own tags and the automatic topics, each with a count; click one to narrow the list. Search finds words in titles, sites, authors, comment text, tags, notes and summaries.
+- Saving a story opens a small panel: add your own tags (with completion and suggestions from tags you used on similar items), click an automatic topic to keep it as your own tag or × to hide it, and write a note. The tag button beside a saved item opens it again. Your tags show in orange ahead of the grey topics on every list.
+- Comments can be saved (Save under a comment). They appear in Saved with their text and the story they belong to.
+- Anything you save gets its topics within seconds while "Tag new stories" is on, inside the same daily spending limit.
+- Read later has "Done and save" beside Done.
+- A saved item keeps a copy of its title, link, author and text, so it still shows if Hacker News removes it.
+
+Deploy target: local pm2 app `hn-reader` on port 9001 (`bun run build` and `pm2 restart hn-reader`). The restart adds three tables and some columns to the saved table in `data/hn.duckdb`.
+
 ## 0.30.0 — 2026-12-17
 
 - New Replies page (speech bubble in the header). Enter your Hacker News username once, no password, and it lists replies to your posts and comments, newest first, with a badge for new ones.

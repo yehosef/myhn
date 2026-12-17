@@ -9,6 +9,8 @@ import { markCovers } from '../marks.js'
 import HistoryChart from '../components/HistoryChart.vue'
 import Summary from '../components/Summary.vue'
 import SaveButtons from '../components/SaveButtons.vue'
+import SavePanel from '../components/SavePanel.vue'
+import { panel } from '../mine.js'
 import UserName from '../components/UserName.vue'
 import { useRouter } from 'vue-router'
 import { plural, setTitle, textLink, localLinks, localHref } from '../text.js'
@@ -128,10 +130,15 @@ onUnmounted(() => {
       <span v-else>{{ item.title ?? (item.type === 'comment' ? 'Comment' : '') }}</span>
       <span v-if="domain(item.url)" class="domain">({{ domain(item.url) }})</span>
     </h1>
-    <SaveButtons v-if="item.type !== 'comment'" :id="item.id" labels />
-    <div v-if="live.tags && item.tags?.length" class="tags" :title="item.tagNames?.length ? `About: ${item.tagNames.join(', ')}` : ''">
-      <RouterLink v-for="t in item.tags" :key="t" :to="{ path: '/top', query: { tag: t } }" class="tag" :class="{ unsure: item.tagsUnsure }" :title="`Stories about ${t} in Top`">{{ t }}</RouterLink>
+    <SaveButtons :id="item.id" labels :comment="item.type === 'comment'" />
+    <SavePanel v-if="panel.id === item.id" :item="item" />
+    <div v-if="item.mine?.length || (live.tags && item.tags?.length)" class="tags" :title="item.tagNames?.length ? `About: ${item.tagNames.join(', ')}` : ''">
+      <RouterLink v-for="t in item.mine ?? []" :key="`m-${t}`" :to="{ path: '/saved', query: { tag: t } }" class="tag mine" :title="`Your tag. Everything saved with ${t}`">{{ t }}</RouterLink>
+      <template v-if="live.tags">
+        <RouterLink v-for="t in (item.tags ?? []).filter((x) => !item.mine?.includes(x))" :key="t" :to="{ path: '/top', query: { tag: t } }" class="tag" :class="{ unsure: item.tagsUnsure }" :title="`Stories about ${t} in Top`">{{ t }}</RouterLink>
+      </template>
     </div>
+    <p v-if="item.note && panel.id !== item.id" class="row-note item-note">{{ item.note }}</p>
     <div class="meta">
       <template v-if="item.score != null">{{ plural(item.score, 'point') }} by </template>
       <UserName v-if="item.by" :name="item.by" />
