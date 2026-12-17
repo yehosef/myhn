@@ -4,7 +4,7 @@
 import { computed, ref, watch, onMounted, onUnmounted, onActivated } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { SORTS } from '../api.js'
-import { saved, remove, markRead } from '../saved.js'
+import { saved, markRead } from '../saved.js'
 import StoryList from './StoryList.vue'
 import ItemView from './ItemView.vue'
 
@@ -63,9 +63,6 @@ watch(
     </div>
     <div ref="reader" class="pane-read">
       <template v-if="selected">
-        <div v-if="saved.later.has(selected)" class="pane-bar">
-          <button class="pane-done" title="Take it off Read later and go to the next story" @click="remove([selected], 'later')">✓ Done</button>
-        </div>
         <ItemView :key="selected" :id="String(selected)" />
       </template>
       <p v-else class="pane-empty muted">Pick a story on the left to read its summary and comments here.</p>

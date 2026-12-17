@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.27.2 — 2026-12-17
+- A story page has its buttons in one row under the title: Save, and Done while the story is on Read later.
+  The Read later button is gone from the story page.
+- "Mark seen" appears once, at the end of the list, instead of after every page.
+  Deploy target: local pm2 app `hn-reader` on port 9001 (`bun run build`, no restart).
+
 ## 0.27.1 — 2026-12-16
 - A summary you ask for is no longer blocked by the daily cap. The cap applies only to the automatic
   Read later summaries, and is raised from 50 to 1,000 a day.

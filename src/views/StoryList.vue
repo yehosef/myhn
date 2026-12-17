@@ -350,8 +350,7 @@ onUnmounted(() => {
   <p v-else-if="!hasStories" class="muted">Nothing here yet. The first sync is still loading this list.</p>
 
   <template v-else>
-    <template v-for="pg in pages" :key="pg.page">
-    <section class="page-block">
+    <section v-for="pg in pages" :key="pg.page" class="page-block">
       <div v-if="!pane" class="page-gutter"><span class="page-label" :style="{ top: `calc(var(--topbar, 40px) + ${barHeight + 4}px)` }" :title="`Page ${pg.page}`">{{ pg.page }}</span></div>
       <TransitionGroup tag="ol" name="flip" class="stories">
         <li v-for="s in pg.stories" :key="s.id" class="story" :class="{ clickable: pane || hasDiscussion(s), selected: pane && s.id === selected, flash: flash[s.id], seen: s.seen, unseen: live.seenAt && !s.seen, 'has-new': s.seen && s.newComments }" @click.capture="pane && openRow($event, s)" @click="pane || openRow($event, s)" @auxclick="$event.button === 1 && openRow($event, s)">
@@ -391,10 +390,9 @@ onUnmounted(() => {
         </li>
       </TransitionGroup>
     </section>
-    <div v-if="!own && pg.stories.length" class="page-end">
+    <div v-if="!own && !hasMore" class="page-end">
       <button class="seen-btn" title="Done for now: mark everything up to now as seen" @click="doneHere">Mark seen</button>
     </div>
-    </template>
 
     <div ref="sentinel" class="sentinel">
       <span v-if="error" class="error">{{ error }} · <a href="#" @click.prevent="error = ''; loadMore()">retry</a></span>
