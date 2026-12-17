@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.39.0 — 2026-12-17
+
+- With "Only new comments" on, every comment that has nothing new in it or under it starts collapsed to its name line, the same as pressing [–]. Press [+] to open one with everything under it. They used to be grouped into "+ N older comments" lines.
+
+Deploy target: local pm2 app `hn-reader` on port 9001 (`bun run build`, no restart).
+
 ## 0.38.0 — 2026-12-17
 
 - Saved has a To review list. Everything you save waits there with the categories suggested for it, and its tag button is amber. Press the check to accept the categories as they are, or open the tag button to remove or add some and press Accept (or Enter); the next item opens by itself. On the keyboard, e accepts.

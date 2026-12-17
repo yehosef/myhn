@@ -157,7 +157,7 @@ onUnmounted(() => {
     <HistoryChart v-if="item.type === 'story' || item.type === 'poll'" :id="item.id" :refresh="refresh" />
 
     <div v-if="older && item.children.length" class="comment-tools">
-      <label class="switch" title="Fold away older threads and shorten the older comments that lead to a new one">
+      <label class="switch" title="Collapse every comment with nothing new under it, and shorten the older comments that lead to a new one">
         <input type="checkbox" :checked="live.onlyNew" @change="setOnlyNew($event.target.checked)" />
         <span class="track"></span>
         <span class="switch-label">Only new comments</span>

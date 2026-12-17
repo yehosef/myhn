@@ -355,12 +355,9 @@ main:not(.two-pane) > .listbar:first-child, main.two-pane > .listbar:first-child
   .stat .new-count { display: inline; }
 }
 
-/* story page: "only new" switch, folded threads, shortened context */
+/* story page: "only new" switch, shortened context */
 .comment-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 16px 0 0; font-size: 12px; }
 .comment-tools + .comments { margin-top: 10px; }
-.fold { margin-bottom: 10px; }
-.fold button { font: inherit; font-size: 12px; padding: 0; border: 0; background: none; cursor: pointer; color: var(--muted); }
-.fold button:hover { color: #a34400; text-decoration: underline; }
 .text.clamp { max-height: 2.9em; overflow: hidden; cursor: pointer; -webkit-mask-image: linear-gradient(#000 55%, transparent); mask-image: linear-gradient(#000 55%, transparent); }
 
 /* sparklines in list rows: same colors as the history chart */
