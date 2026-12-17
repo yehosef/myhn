@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.36.0 — 2026-12-17
+
+- Top opens in about 16 ms instead of 95, Saved in 16 instead of 87 and Read later in 35 instead of 111, and lists no longer fail with "Out of Memory" when several load at once. They stay fast with several times today's comments, a year of history or a very large Saved list.
+- A save no longer waits seconds when it lands while the database is folding in new HN data.
+- A tab that stops reading live updates (a sleeping phone) is disconnected instead of filling the server's memory. It reconnects by itself.
+- Saves, opened stories and "Mark all as seen" are stored per person, ready for accounts.
+- Data change: the first start rebuilds the `saved` and `opened` tables and fills in each comment's story id (about 10 s, once). 0.35.0 and older cannot record opened stories against the new tables; going back means restoring a copy of `data/` from before the update.
+
+Deploy target: local pm2 app `hn-reader` on port 9001 (`pm2 restart hn-reader`, no build).
+
 ## 0.35.0 — 2026-12-17
 
 - Keyboard shortcuts: j/k to move through stories or comments, o to open, s to save, l for Read later, e for Done, r to reply on HN, c to collapse, g then a letter to change lists, / to search Saved. Press ? or the ? in the bottom right corner for the full list.
