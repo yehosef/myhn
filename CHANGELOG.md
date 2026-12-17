@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.29.2 — 2026-12-17
+- The age colors are halfway between their first and their softened version.
+  Deploy target: local pm2 app `hn-reader` on port 9001 (`bun run build`, no restart).
+
 ## 0.29.1 — 2026-12-17
 - The age colors are softer.
   Deploy target: local pm2 app `hn-reader` on port 9001 (`bun run build`, no restart).
