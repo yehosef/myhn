@@ -1,8 +1,8 @@
 <script setup>
-// The buttons for one story or comment. On a list row: icons for Read later (Done in the Read later list,
-// with Done and save beside it), Save, and once saved, Tags. On the item itself (labels): Done and Done and
-// save while it is on Read later, Save, and Tags. Saving opens the tag panel (SavePanel) under the item.
-import { saved, toggle, remove, undo, doneAndSave } from '../saved.js'
+// The buttons for one story or comment. On a list row: icons for Read later (Done in the Read later list),
+// Save, and once saved, Tags. On the item itself (labels): Done while it is on Read later, Save, and Tags.
+// Saving opens the tag panel (SavePanel) under the item.
+import { saved, toggle, remove, undo } from '../saved.js'
 import { panel, openPanel, closePanel } from '../mine.js'
 
 const props = defineProps({ id: Number, labels: Boolean, done: Boolean, comment: Boolean }) // done: in the Read later list
@@ -14,11 +14,6 @@ async function save() {
   else if (saved.saved.has(props.id)) openPanel(props.id)
 }
 const tags = () => (panel.id === props.id ? closePanel() : openPanel(props.id))
-// On the item page the story stays in view after Done, so its panel can open there.
-async function doneSave() {
-  await doneAndSave(props.id)
-  if (props.labels) openPanel(props.id)
-}
 const onLater = () => (props.labels ? saved.later.has(props.id) : props.done)
 </script>
 
@@ -33,16 +28,6 @@ const onLater = () => (props.labels ? saved.later.has(props.id) : props.done)
     >
       <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="m2.5 8.5 3.5 3.5 7.5-8" /></svg>
       <span v-if="labels">Done</span>
-    </button>
-    <button
-      v-if="onLater()"
-      class="keep-btn done"
-      title="Done and save: take it off Read later and keep it in Saved"
-      aria-label="Done and save"
-      @click="doneSave"
-    >
-      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M4 2.5h8v11L8 10.8l-4 2.7Z" /><path d="m5.8 6.6 1.7 1.7 3-3.3" /></svg>
-      <span v-if="labels">Done and save</span>
     </button>
     <button
       v-else-if="labels && saved.removed?.kind === 'later' && saved.removed.ids.includes(id)"

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.31.1 — 2026-12-17
+
+- Removed the "Done and save" button from Read later and the story page. To keep a story, Save it and then press Done.
+
+Deploy target: local pm2 app `hn-reader` on port 9001 (`bun run build`, no restart).
+
 ## 0.31.0 — 2026-12-17
 
 - Saved is now a library. A column beside the list shows a search box, your own tags and the automatic topics, each with a count; click one to narrow the list. Search finds words in titles, sites, authors, comment text, tags, notes and summaries.
