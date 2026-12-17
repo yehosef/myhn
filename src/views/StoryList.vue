@@ -325,7 +325,8 @@ onUnmounted(() => {
   <button v-if="waiting && !live.auto" class="changed" @click="load({ silent: true })">Updates available · click to refresh</button>
 
   <div v-if="tag" class="tag-filter">
-    {{ own ? 'Tag' : 'Topic' }} <span class="tag on">{{ tag }}</span>
+    <template v-if="tag === '-'"><span class="tag on">Uncategorized</span></template>
+    <template v-else>{{ own ? 'Tag' : 'Topic' }} <span class="tag on">{{ tag }}</span></template>
     <RouterLink :to="noTagLink" class="clear" title="Show every story again">✕ clear</RouterLink>
     <span class="muted">{{ total }} {{ feed === 'saved' ? (total === 1 ? 'item' : 'items') : `stor${total === 1 ? 'y' : 'ies'}` }} in this list</span>
   </div>
@@ -355,12 +356,13 @@ onUnmounted(() => {
 
   <p v-if="error && !hasStories" class="error">{{ error }}</p>
   <p v-else-if="loading" class="muted">Loading…</p>
-  <p v-else-if="!hasStories && q" class="muted">Nothing here matches "{{ q }}"<template v-if="tag"> with the tag "{{ tag }}"</template>. Search looks in titles, sites, authors, comment text, tags, notes and summaries.</p>
+  <p v-else-if="!hasStories && q" class="muted">Nothing here matches "{{ q }}"<template v-if="tag === '-'"> among uncategorized items</template><template v-else-if="tag"> with the tag "{{ tag }}"</template>. Search looks in titles, sites, authors, comment text, tags, notes and summaries.</p>
+  <p v-else-if="!hasStories && tag === '-'" class="muted">Everything saved has a tag. <RouterLink :to="noTagLink">Show all</RouterLink></p>
   <p v-else-if="!hasStories && tag && own" class="muted">Nothing in this list has the tag "{{ tag }}". <RouterLink :to="noTagLink">Clear the tag</RouterLink></p>
   <p v-else-if="!hasStories && tag" class="muted">No story in this list has the topic "{{ tag }}". Stories get topics once they reach Top or are saved. <RouterLink :to="noTagLink">Clear the topic</RouterLink></p>
   <p v-else-if="!hasStories && show !== 'all'" class="muted">Nothing new here. <a href="#" @click.prevent="setShow('all')">Show all stories</a></p>
   <p v-else-if="!hasStories && feed === 'later'" class="muted">Nothing to read. Press the clock beside a story to queue it here; its article gets summarized.</p>
-  <p v-else-if="!hasStories && feed === 'saved'" class="muted">Nothing saved. Press the bookmark beside a story or comment to keep it here and tag it.</p>
+  <p v-else-if="!hasStories && feed === 'saved'" class="muted">Nothing saved. Press the bookmark beside a story or comment to keep it here.</p>
   <p v-else-if="!hasStories" class="muted">Nothing here yet. The first sync is still loading this list.</p>
 
   <template v-else>
@@ -409,8 +411,8 @@ onUnmounted(() => {
               <span v-if="live.sparklines" class="line"><Sparkline v-if="s.descendants" :data="sparks[s.id]?.comments" :current="s.descendants" kind="comments" /></span>
             </span>
           </div>
-          <SaveButtons :id="s.id" :done="feed === 'later'" :comment="s.type === 'comment'" />
-          <SavePanel v-if="panel.id === s.id" :item="s" />
+          <SaveButtons :id="s.id" :done="feed === 'later'" :comment="s.type === 'comment'" :organize="feed === 'saved'" />
+          <SavePanel v-if="feed === 'saved' && panel.id === s.id" :item="s" />
         </li>
       </TransitionGroup>
     </section>

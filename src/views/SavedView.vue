@@ -35,7 +35,8 @@ watch(typed, (v) => {
 })
 onUnmounted(() => clearTimeout(timer))
 
-const facets = ref({ mine: [], topics: [] })
+const facets = ref({ mine: [], topics: [], uncategorized: 0 })
+const UNCATEGORIZED = '-' // no real tag can be a lone hyphen
 const TOPICS_SHOWN = 15
 const allTopics = ref(false)
 const topics = computed(() => (allTopics.value ? facets.value.topics : facets.value.topics.slice(0, TOPICS_SHOWN)))
@@ -51,6 +52,11 @@ const listKey = computed(() => `${sort.value}|${tag.value}|${q.value}`)
   <div class="library">
     <aside class="lib-side" aria-label="Search and tags">
       <input v-model="typed" class="lib-search" type="search" placeholder="Search saved" aria-label="Search saved" />
+      <ul v-if="facets.uncategorized || tag === UNCATEGORIZED" class="lib-tags lib-uncat">
+        <li>
+          <RouterLink :to="tagTo(UNCATEGORIZED)" class="tag" :class="{ on: tag === UNCATEGORIZED }" title="Saved, with none of your tags yet">Uncategorized</RouterLink><span class="n">{{ facets.uncategorized }}</span>
+        </li>
+      </ul>
       <template v-if="facets.mine.length">
         <h3>Your tags</h3>
         <ul class="lib-tags">
@@ -70,7 +76,7 @@ const listKey = computed(() => `${sort.value}|${tag.value}|${q.value}`)
           {{ allTopics ? 'Fewer topics' : `All ${facets.topics.length} topics` }}
         </button>
       </template>
-      <p v-if="!facets.mine.length" class="muted lib-hint">Tag what you save: the tag button beside a saved item, or the panel that opens when you save.</p>
+      <p v-if="!facets.mine.length" class="muted lib-hint">To organize, press the tag button beside a saved item.</p>
     </aside>
     <div class="lib-list">
       <StoryList :key="listKey" feed="saved" :sort="sort" :tag="tag" :q="q" @facets="facets = $event" />

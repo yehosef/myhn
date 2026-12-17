@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.32.0 — 2026-12-17
+
+- Saving a story or comment only saves it. The tag panel no longer opens by itself, and the tag button is gone from the feeds and Read later.
+- Organizing happens in Saved: a new "Uncategorized" entry at the top of the side column lists what you saved and haven't tagged, and the tag button beside each row opens the panel. The story page keeps its Tags button.
+- Clicking Saved under a comment removes it from Saved.
+
+Deploy target: local pm2 app `hn-reader` on port 9001 (`bun run build` and `pm2 restart hn-reader`).
+
 ## 0.31.1 — 2026-12-17
 
 - Removed the "Done and save" button from Read later and the story page. To keep a story, Save it and then press Done.

@@ -1,17 +1,16 @@
 <script setup>
 // The buttons for one story or comment. On a list row: icons for Read later (Done in the Read later list),
-// Save, and once saved, Tags. On the item itself (labels): Done while it is on Read later, Save, and Tags.
-// Saving opens the tag panel (SavePanel) under the item.
+// Save, and in Saved (organize), Tags. On the item itself (labels): Done while it is on Read later, Save,
+// and once saved, Tags. Saving only saves; the tag panel (SavePanel) opens from the Tags button.
 import { saved, toggle, remove, undo } from '../saved.js'
 import { panel, openPanel, closePanel } from '../mine.js'
 
-const props = defineProps({ id: Number, labels: Boolean, done: Boolean, comment: Boolean }) // done: in the Read later list
+const props = defineProps({ id: Number, labels: Boolean, done: Boolean, comment: Boolean, organize: Boolean }) // done: in the Read later list
 const later = () => (props.done ? remove([props.id], 'later') : toggle(props.id, 'later'))
 async function save() {
   const was = saved.saved.has(props.id)
   await toggle(props.id, 'saved')
-  if (was) panel.id === props.id && closePanel()
-  else if (saved.saved.has(props.id)) openPanel(props.id)
+  if (was && panel.id === props.id) closePanel()
 }
 const tags = () => (panel.id === props.id ? closePanel() : openPanel(props.id))
 const onLater = () => (props.labels ? saved.later.has(props.id) : props.done)
@@ -50,7 +49,7 @@ const onLater = () => (props.labels ? saved.later.has(props.id) : props.done)
       class="keep-btn"
       :class="{ on: saved.saved.has(id) }"
       :aria-pressed="saved.saved.has(id)"
-      :title="saved.saved.has(id) ? 'Saved (click to remove)' : 'Save, then tag it'"
+      :title="saved.saved.has(id) ? 'Saved (click to remove)' : 'Save'"
       aria-label="Save"
       @click="save"
     >
@@ -58,7 +57,7 @@ const onLater = () => (props.labels ? saved.later.has(props.id) : props.done)
       <span v-if="labels">{{ saved.saved.has(id) ? 'Saved' : 'Save' }}</span>
     </button>
     <button
-      v-if="saved.saved.has(id)"
+      v-if="saved.saved.has(id) && (labels || organize)"
       class="keep-btn"
       :class="{ on: panel.id === id }"
       :aria-expanded="panel.id === id"

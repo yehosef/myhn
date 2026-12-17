@@ -7,8 +7,7 @@ import CommentList from './CommentList.vue'
 import UserName from './UserName.vue'
 import { useRouter } from 'vue-router'
 import { textLink, localLinks, plural } from '../text.js'
-import SavePanel from './SavePanel.vue'
-import { panel, openPanel, closePanel } from '../mine.js'
+import { panel, closePanel } from '../mine.js'
 import { saved, toggle } from '../saved.js'
 
 // parent: the story or comment this one replies to, for the time between the two.
@@ -49,11 +48,9 @@ const toggleLabel = computed(() => {
   return `${collapsed.value ? 'Expand' : 'Collapse'} comment by ${props.node.by ?? 'unknown'}${n ? ` and ${plural(n, 'reply', 'replies')}` : ''}`
 })
 
-// Saving a comment opens its tag panel; once saved, the same button reopens it.
-async function saveComment() {
-  if (saved.saved.has(props.node.id)) return panel.id === props.node.id ? closePanel() : openPanel(props.node.id)
-  await toggle(props.node.id, 'saved')
-  if (saved.saved.has(props.node.id)) openPanel(props.node.id)
+function saveComment() {
+  if (panel.id === props.node.id) closePanel()
+  toggle(props.node.id, 'saved')
 }
 
 const after = computed(() => {
@@ -82,8 +79,7 @@ const after = computed(() => {
         </template>
         <p v-else class="muted">{{ node.dead ? '[flagged]' : '[deleted]' }}</p>
         <a v-if="node.by && node.text && !clamped" class="hn-reply" :href="`https://news.ycombinator.com/reply?id=${node.id}`" target="_blank" rel="noopener"><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M6.5 3 3 6.5 6.5 10M3 6.5h6.5a3.5 3.5 0 0 1 3.5 3.5v2.5" /></svg>Reply on HN</a>
-        <button v-if="node.by && node.text && !clamped" class="hn-reply save-comment" :class="{ on: saved.saved.has(node.id) }" :title="saved.saved.has(node.id) ? 'Saved: your tags and note' : 'Save this comment and tag it'" @click="saveComment"><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M4 2.5h8v11L8 10.8l-4 2.7Z" /></svg>{{ saved.saved.has(node.id) ? 'Saved' : 'Save' }}</button>
-        <SavePanel v-if="panel.id === node.id" :item="node" />
+        <button v-if="node.by && node.text && !clamped" class="hn-reply save-comment" :class="{ on: saved.saved.has(node.id) }" :title="saved.saved.has(node.id) ? 'Saved (click to remove)' : 'Save this comment'" @click="saveComment"><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M4 2.5h8v11L8 10.8l-4 2.7Z" /></svg>{{ saved.saved.has(node.id) ? 'Saved' : 'Save' }}</button>
       </template>
     </div>
     <CommentList v-if="!collapsed && node.children.length" :nodes="node.children" :parent="node" :all="all" />

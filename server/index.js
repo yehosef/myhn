@@ -184,8 +184,9 @@ async function savedFeed(kind, page, sort, count = 1, tag = null, q = '') {
     for (const s of list) for (const t of new Set(s[key] ?? [])) n.set(t, (n.get(t) ?? 0) + 1)
     return [...n].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([t, c]) => ({ tag: t, n: c }))
   }
-  const facets = { mine: count1('mine'), topics: count1('tags') }
-  if (tag) list = list.filter((s) => s.tags?.includes(tag) || s.mine?.includes(tag))
+  const facets = { mine: count1('mine'), topics: count1('tags'), uncategorized: list.filter((s) => !s.mine?.length).length }
+  if (tag === '-') list = list.filter((s) => !s.mine?.length) // Uncategorized: none of the reader's own tags
+  else if (tag) list = list.filter((s) => s.tags?.includes(tag) || s.mine?.includes(tag))
   if (SORTS[sort]) list.sort(SORTS[sort])
   const chunks = []
   for (let i = 0; i < count; i++) {

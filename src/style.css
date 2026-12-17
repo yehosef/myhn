@@ -423,6 +423,7 @@ main:has(> .library) { max-width: 1140px; }
 .lib-tags .tag { overflow: hidden; text-overflow: ellipsis; }
 .lib-tags .n { color: var(--muted); font-variant-numeric: tabular-nums; }
 .more-topics { margin-top: 6px; font-size: 12px; }
+.lib-uncat { margin-top: 12px; }
 .lib-hint { margin-top: 14px; line-height: 1.4; }
 @media (max-width: 760px) {
   .library { grid-template-columns: minmax(0, 1fr); gap: 8px; }
