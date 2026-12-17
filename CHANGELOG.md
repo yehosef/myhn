@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.28.1 — 2026-12-17
+- Read story titles and read comments are a little darker, so they are easier to read.
+  Deploy target: local pm2 app `hn-reader` on port 9001 (`bun run build`, no restart).
+
 ## 0.28.0 — 2026-12-17
 - The line between the list and the story in Read later drags. The width is remembered; double-click resets it.
   Deploy target: local pm2 app `hn-reader` on port 9001 (`bun run build`, no restart).
