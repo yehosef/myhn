@@ -3,6 +3,7 @@ import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { FEEDS, agoSeconds, timeAgo } from './api.js'
 import HeaderMenu from './components/HeaderMenu.vue'
+import Keys from './components/Keys.vue'
 import { saved } from './saved.js'
 import { closePanel } from './mine.js'
 import { seenUi, markSeen } from './seen.js'
@@ -197,11 +198,12 @@ const seenTip = computed(() =>
   </header>
   <main :class="{ 'two-pane': feed === 'later' }">
     <RouterView v-slot="{ Component, route }">
-      <!-- Lists stay alive behind a story page, so Back returns to the same place in an endless scroll. -->
+      <!-- Lists stay alive behind a story page, so Back returns to the same place in an endless scroll.
+           Read later keeps its selected story in the query, and Saved its search, so each is one view whatever the query says. -->
       <KeepAlive include="StoryList,LaterView,SavedView" :max="8">
-        <!-- Read later keeps its selected story in the query, and Saved its search, so each is one view whatever the query says. -->
         <component :is="Component" :key="route.path === '/later' || route.path === '/saved' ? route.path : route.fullPath" />
       </KeepAlive>
     </RouterView>
   </main>
+  <Keys />
 </template>

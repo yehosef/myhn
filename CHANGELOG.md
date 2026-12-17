@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.35.0 — 2026-12-17
+
+- Keyboard shortcuts: j/k to move through stories or comments, o to open, s to save, l for Read later, e for Done, r to reply on HN, c to collapse, g then a letter to change lists, / to search Saved. Press ? or the ? in the bottom right corner for the full list.
+
+Deploy target: local pm2 app `hn-reader` on port 9001 (`bun run build`, no restart).
+
 ## 0.34.1 — 2026-12-17
 
 - The tag panel and other small actions no longer wait in line while a list loads. Database reads ran one at a time; they now run on four connections.
