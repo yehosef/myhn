@@ -8,6 +8,7 @@ import { DuckDBInstance } from '@duckdb/node-api'
 import { mkdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { siteOf } from './site.js'
+import { timed } from './perf.js'
 
 export const DATA_DIR = process.env.HN_DATA_DIR || fileURLToPath(new URL('../data', import.meta.url))
 mkdirSync(DATA_DIR, { recursive: true })
@@ -45,11 +46,11 @@ const rows = (result) =>
   })
 
 /** Write statement (serialized). params: array for $1,$2.. or object for $name. */
-export const run = (sql, params) => wLock.run(() => writerConn.run(sql, params))
+export const run = (sql, params) => timed(wLock, sql, () => writerConn.run(sql, params))
 /** Read on the writer connection (sees every committed write, queues with writes). */
-export const wall = (sql, params) => wLock.run(async () => rows(await writerConn.runAndReadAll(sql, params)))
+export const wall = (sql, params) => timed(wLock, sql, async () => rows(await writerConn.runAndReadAll(sql, params)))
 /** Read on the API connection. BIGINT values come back as numbers. */
-export const all = (sql, params) => rLock.run(async () => rows(await readerConn.runAndReadAll(sql, params)))
+export const all = (sql, params) => timed(rLock, sql, async () => rows(await readerConn.runAndReadAll(sql, params)))
 export const get = async (sql, params) => (await all(sql, params))[0]
 
 // `IN` clause that takes a JSON array of ints as $ids, so one prepared statement serves any list length.

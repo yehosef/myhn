@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.34.0 — 2026-12-17
+
+- The server logs every request that takes over 300 ms, with how long it waited for the database, how long its queries ran and how loaded the machine was. `bun run slow` prints the summary.
+
+Deploy target: local pm2 app `hn-reader` on port 9001 (`pm2 restart hn-reader`).
+
 ## 0.33.0 — 2026-12-17
 
 - The karma number beside a name is colored by level: grey under 31 (can't flag yet), green 31 to 500 (can flag), blue 501 to 5k (can downvote), purple 5k to 25k, magenta above 25k. The card on a name says which level it is.

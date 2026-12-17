@@ -2,7 +2,8 @@
 import { statSync } from 'node:fs'
 import { join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { all, get, IN_IDS, closeAll } from './db.js'
+import { all, get, IN_IDS, closeAll, DATA_DIR } from './db.js'
+import { timeRequest } from './perf.js'
 import { hub } from './hub.js'
 import { summaryState, startSummary, summarizeLater } from './summary.js'
 import { KINDS, savedIds, savedRows, addSaved, removeSaved, restoreSaved, markRead, addMine, editMine, mineOf } from './saved.js'
@@ -539,7 +540,8 @@ const server = Bun.serve({
     const url = new URL(req.url)
     try {
       if (!OWN_NAMES.has(url.hostname)) return json({ error: 'Open the reader as http://localhost' }, 403)
-      if (url.pathname.startsWith('/api/')) return await api(req, url, server)
+      if (url.pathname === '/api/events') return await api(req, url, server)
+      if (url.pathname.startsWith('/api/')) return await timeRequest(req, url.pathname, DATA_DIR, () => api(req, url, server))
       return serveStatic(url.pathname)
     } catch (e) {
       console.error(new Date().toISOString(), 'request failed', url.pathname, e)
