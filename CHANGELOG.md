@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.32.1 — 2026-12-17
+
+- Reply and save on a comment are small text in its name line, instead of two buttons under every comment.
+- The summary button says "Summarize".
+
+Deploy target: local pm2 app `hn-reader` on port 9001 (`bun run build`, no restart).
+
 ## 0.32.0 — 2026-12-17
 
 - Saving a story or comment only saves it. The tag panel no longer opens by itself, and the tag button is gone from the feeds and Read later.

@@ -1,5 +1,5 @@
 <script setup>
-// "Summarize with Claude" for a story's article. The server runs Claude with web access and keeps the result.
+// The Summarize button for a story's article. The server runs Claude with web access and keeps the result.
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { getSummary, startSummary } from '../api.js'
 
@@ -63,7 +63,7 @@ const lead = (t) => t.match(/^(TL;DR:|Worth reading if:)/)?.[0] ?? ''
 
 <template>
   <section class="summary">
-    <button v-if="state.status === 'none'" class="sum-btn" :disabled="busy" @click="start()">✨ Summarize with Claude</button>
+    <button v-if="state.status === 'none'" class="sum-btn" :disabled="busy" @click="start()">✨ Summarize</button>
 
     <p v-else-if="state.status === 'queued' || state.status === 'running'" class="sum-wait">
       <span class="spinner"></span>

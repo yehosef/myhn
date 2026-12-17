@@ -71,6 +71,10 @@ const after = computed(() => {
         <Age :time="node.time" />
         <span v-if="after" class="after" :title="after.title">· {{ after.text }} after</span>
         <span v-if="collapsed && node.children.length" class="muted">({{ countAll(node) }} hidden<span v-if="countNew(node, mark)" class="new-count">, {{ countNew(node, mark) }} new</span>)</span>
+        <template v-if="!collapsed && node.by && node.text && !clamped">
+          <span class="act">· <a :href="`https://news.ycombinator.com/reply?id=${node.id}`" target="_blank" rel="noopener" title="Reply on Hacker News">reply</a></span>
+          <span class="act">· <button :class="{ on: saved.saved.has(node.id) }" :title="saved.saved.has(node.id) ? 'Saved (click to remove)' : 'Save this comment'" @click="saveComment">{{ saved.saved.has(node.id) ? 'saved' : 'save' }}</button></span>
+        </template>
       </div>
       <template v-if="!collapsed">
         <template v-if="node.text">
@@ -78,8 +82,6 @@ const after = computed(() => {
           <button v-if="clamped" class="more" @click="expanded = true">show all</button>
         </template>
         <p v-else class="muted">{{ node.dead ? '[flagged]' : '[deleted]' }}</p>
-        <a v-if="node.by && node.text && !clamped" class="hn-reply" :href="`https://news.ycombinator.com/reply?id=${node.id}`" target="_blank" rel="noopener"><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M6.5 3 3 6.5 6.5 10M3 6.5h6.5a3.5 3.5 0 0 1 3.5 3.5v2.5" /></svg>Reply on HN</a>
-        <button v-if="node.by && node.text && !clamped" class="hn-reply save-comment" :class="{ on: saved.saved.has(node.id) }" :title="saved.saved.has(node.id) ? 'Saved (click to remove)' : 'Save this comment'" @click="saveComment"><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M4 2.5h8v11L8 10.8l-4 2.7Z" /></svg>{{ saved.saved.has(node.id) ? 'Saved' : 'Save' }}</button>
       </template>
     </div>
     <CommentList v-if="!collapsed && node.children.length" :nodes="node.children" :parent="node" :all="all" />
