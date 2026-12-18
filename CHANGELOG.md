@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.41.1 — 2026-12-18
+
+- The back-and-forth exchanges in comments are easier to see: the left edge is a stronger purple, and "⇄ name" is darker and bold. On comments already read they had been close to invisible.
+
+Deploy target: local pm2 app `hn-reader` on port 9001 (`bun run build`, no restart).
+
 ## 0.41.0 — 2026-12-18
 
 - In a story's comments, when someone answers a reply to their own comment, the line shows "⇄ name" with the person they are going back and forth with. Every comment in such an exchange has a pale lavender left edge, so a long exchange shows as a chain stepping inward. The poster's blue edge and the orange new edge take precedence.
