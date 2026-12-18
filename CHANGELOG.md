@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.40.0 — 2026-12-18
+
+- In a story's comments, the poster's comments have a blue left edge and a small blue OP tag after the name. If the comment is also new, the orange edge shows and the tag still marks it as the OP.
+- Your own comments (by the HN username set on the Replies page) have a small green "you" tag.
+
+Deploy target: local pm2 app `hn-reader` on port 9001 (`bun run build`, no restart).
+
 ## 0.39.4 — 2026-12-18
 
 - On a story page, the Reply on HN button is spaced from Save by the same gap as Save from Done. It had been pulled against Save.

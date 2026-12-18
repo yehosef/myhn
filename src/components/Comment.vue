@@ -19,6 +19,12 @@ const onlyNew = inject('onlyNew', null)
 const since = inject('since', null)
 const mark = computed(() => since?.value ?? 0)
 
+// Written by the story's poster, or by the reader (their HN name from the Replies page).
+const op = inject('op', null)
+const me = inject('me', null)
+const isOp = computed(() => !!props.node.by && props.node.by === op?.value)
+const isMe = computed(() => !!props.node.by && props.node.by === me?.value)
+
 // In the "only new" view a comment starts collapsed unless it or something under it is new. The reader's own
 // click wins until the view is switched; opening one of these shows its text in full, and its replies start
 // collapsed by the same rule.
@@ -80,14 +86,15 @@ const after = computed(() => {
 
 <template>
   <li class="comment" :class="{ fresh: fresh?.has(node.id) }">
-    <div class="self" :class="{ seen: mark > 0 && node.time <= mark, unseen: isNew(node, mark) }">
+    <div class="self" :class="{ seen: mark > 0 && node.time <= mark, unseen: isNew(node, mark), op: isOp }">
       <div class="meta">
         <button class="toggle" :aria-expanded="!collapsed" :aria-label="toggleLabel" @click="toggleCollapsed">[{{ collapsed ? '+' : '–' }}]</button>
         <UserName v-if="node.by" :name="node.by" />
         <span v-else>{{ node.dead ? '[flagged]' : '[deleted]' }}</span>
+        <span v-if="isOp" class="who-tag op" title="Posted this story">OP</span>
+        <span v-if="isMe" class="who-tag me" title="Your comment">you</span>
         <Age :time="node.time" />
-        <span v-if="after" class="after" :title="after.title">· {{ after.text }} after</span>
-        <span v-if="collapsed && node.children.length" class="muted">({{ countAll(node) }} hidden<span v-if="countNew(node, mark)" class="new-count">, {{ countNew(node, mark) }} new</span>)</span>
+        <span v-if="after" class="after" :title="after.title">· {{ after.text }} after</span>        <span v-if="collapsed && node.children.length" class="muted">({{ countAll(node) }} hidden<span v-if="countNew(node, mark)" class="new-count">, {{ countNew(node, mark) }} new</span>)</span>
         <template v-if="!collapsed && node.by && node.text && !clamped">
           <span class="acts">
             <a class="act" :href="`https://news.ycombinator.com/reply?id=${node.id}`" target="_blank" rel="noopener" title="Reply on Hacker News" aria-label="Reply on Hacker News"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M6.5 3 3 6.5 6.5 10M3 6.5h6.5a3.5 3.5 0 0 1 3.5 3.5v2.5" /></svg></a>

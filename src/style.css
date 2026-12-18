@@ -143,7 +143,11 @@ a.tag:hover { background: #e6edf3; border-color: #9fb0c0; color: #1f2933; text-d
 .tag-filter .clear:hover { text-decoration: underline; }
 .comment > .self.seen { opacity: 0.63; }
 .comment > .self.unseen { border-left: 3px solid var(--accent); padding-left: 8px; background: #fffaf2; }
-
+/* The poster's comments: a blue edge (orange wins when the comment is also new) and an OP tag. */
+.comment > .self.op:not(.unseen) { border-left: 3px solid #3d72b4; padding-left: 8px; }
+.who-tag { display: inline-block; margin-left: 4px; padding: 0 5px; border-radius: 3px; font-size: 10px; font-weight: bold; line-height: 15px; letter-spacing: 0.02em; vertical-align: 1px; }
+.who-tag.op { background: #e6eef8; color: #2f5f9a; }
+.who-tag.me { background: #e5f2e9; color: #2c6e45; }
 .story.flash { animation: flash 1.5s ease-out; }
 @keyframes flash { 0% { background: #ffe9b8; } 100% { background: transparent; } }
 .changed {

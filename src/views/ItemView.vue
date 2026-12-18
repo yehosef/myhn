@@ -46,6 +46,9 @@ const older = computed(() => !!item.value && since.value > 0 && item.value.time 
 const newCount = computed(() => (older.value ? countNew(item.value, since.value) : 0))
 const sinceWhat = computed(() => (lastVisit.value > mark.value ? 'your last visit' : 'you marked'))
 provide('onlyNew', computed(() => live.onlyNew && older.value))
+// The poster and the reader's own HN name, so their comments get a tag.
+provide('op', computed(() => (item.value?.type === 'comment' ? null : (item.value?.by ?? null))))
+provide('me', computed(() => live.replies?.user ?? null))
 
 // Discussion karma of the thread. Asked for after the comments are in, since it counts stored ones.
 const karma = ref(null)
