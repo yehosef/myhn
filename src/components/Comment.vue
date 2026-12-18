@@ -1,5 +1,5 @@
 <script setup>
-import { ref, inject, computed, watch, nextTick } from 'vue'
+import { ref, inject, provide, computed, watch, nextTick } from 'vue'
 import { gapSeconds } from '../api.js'
 import Age from './Age.vue'
 import { countAll, countNew, hasNew, isNew } from '../tree.js'
@@ -24,6 +24,24 @@ const op = inject('op', null)
 const me = inject('me', null)
 const isOp = computed(() => !!props.node.by && props.node.by === op?.value)
 const isMe = computed(() => !!props.node.by && props.node.by === me?.value)
+
+// A back-and-forth: someone answers a reply to their own comment (X → Y → X). backTo names who they answer;
+// every comment in such an exchange gets a pale edge, so the run of them shows as a chain stepping inward.
+const grand = inject('grandparent', null) // the comment the parent replied to
+provide('grandparent', computed(() => props.parent))
+const backTo = computed(() => {
+  const n = props.node
+  const p = props.parent
+  return n.by && p?.type === 'comment' && p.by && p.by !== n.by && grand?.value?.by === n.by ? p.by : null
+})
+const inExchange = computed(() => {
+  const n = props.node
+  if (!n.by) return false
+  if (backTo.value) return true
+  const p = props.parent
+  if (p?.type === 'comment' && p.by && p.by !== n.by && n.children.some((c) => c.by === p.by)) return true
+  return n.children.some((c) => c.by && c.by !== n.by && c.children.some((g) => g.by === n.by))
+})
 
 // In the "only new" view a comment starts collapsed unless it or something under it is new. The reader's own
 // click wins until the view is switched; opening one of these shows its text in full, and its replies start
@@ -86,7 +104,7 @@ const after = computed(() => {
 
 <template>
   <li class="comment" :class="{ fresh: fresh?.has(node.id) }">
-    <div class="self" :class="{ seen: mark > 0 && node.time <= mark, unseen: isNew(node, mark), op: isOp }">
+    <div class="self" :class="{ seen: mark > 0 && node.time <= mark, unseen: isNew(node, mark), op: isOp, duo: inExchange }">
       <div class="meta">
         <button class="toggle" :aria-expanded="!collapsed" :aria-label="toggleLabel" @click="toggleCollapsed">[{{ collapsed ? '+' : '–' }}]</button>
         <UserName v-if="node.by" :name="node.by" />
@@ -94,7 +112,8 @@ const after = computed(() => {
         <span v-if="isOp" class="who-tag op" title="Posted this story">OP</span>
         <span v-if="isMe" class="who-tag me" title="Your comment">you</span>
         <Age :time="node.time" />
-        <span v-if="after" class="after" :title="after.title">· {{ after.text }} after</span>        <span v-if="collapsed && node.children.length" class="muted">({{ countAll(node) }} hidden<span v-if="countNew(node, mark)" class="new-count">, {{ countNew(node, mark) }} new</span>)</span>
+        <span v-if="after" class="after" :title="after.title">· {{ after.text }} after</span>
+        <span v-if="backTo" class="back-to" :title="`${node.by} is answering ${backTo}, who replied to ${node.by}`">⇄ {{ backTo }}</span>        <span v-if="collapsed && node.children.length" class="muted">({{ countAll(node) }} hidden<span v-if="countNew(node, mark)" class="new-count">, {{ countNew(node, mark) }} new</span>)</span>
         <template v-if="!collapsed && node.by && node.text && !clamped">
           <span class="acts">
             <a class="act" :href="`https://news.ycombinator.com/reply?id=${node.id}`" target="_blank" rel="noopener" title="Reply on Hacker News" aria-label="Reply on Hacker News"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M6.5 3 3 6.5 6.5 10M3 6.5h6.5a3.5 3.5 0 0 1 3.5 3.5v2.5" /></svg></a>

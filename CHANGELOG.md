@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.41.0 — 2026-12-18
+
+- In a story's comments, when someone answers a reply to their own comment, the line shows "⇄ name" with the person they are going back and forth with. Every comment in such an exchange has a pale lavender left edge, so a long exchange shows as a chain stepping inward. The poster's blue edge and the orange new edge take precedence.
+
+Deploy target: local pm2 app `hn-reader` on port 9001 (`bun run build`, no restart).
+
 ## 0.40.0 — 2026-12-18
 
 - In a story's comments, the poster's comments have a blue left edge and a small blue OP tag after the name. If the comment is also new, the orange edge shows and the tag still marks it as the OP.

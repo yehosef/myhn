@@ -148,6 +148,9 @@ a.tag:hover { background: #e6edf3; border-color: #9fb0c0; color: #1f2933; text-d
 .who-tag { display: inline-block; margin-left: 4px; padding: 0 5px; border-radius: 3px; font-size: 10px; font-weight: bold; line-height: 15px; letter-spacing: 0.02em; vertical-align: 1px; }
 .who-tag.op { background: #e6eef8; color: #2f5f9a; }
 .who-tag.me { background: #e5f2e9; color: #2c6e45; }
+/* A back-and-forth between two people: who is being answered, and a pale edge on each comment of the exchange. */
+.comment .back-to { color: #6b5a8e; margin-left: 4px; }
+.comment > .self.duo:not(.unseen):not(.op) { border-left: 3px solid #c9bfdc; padding-left: 8px; }
 .story.flash { animation: flash 1.5s ease-out; }
 @keyframes flash { 0% { background: #ffe9b8; } 100% { background: transparent; } }
 .changed {
